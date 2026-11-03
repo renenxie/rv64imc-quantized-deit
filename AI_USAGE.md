@@ -22,3 +22,7 @@
 | 2026-10-29 | Claude (claude-opus-5-5) | 「應該要先做 B1 軟體優化吧」、「好」 | B1 kernel（`runtime/kernels/*_b1.cc`、`gemm_b1.h`、`requant_b1.h`）、`VARIANT=b1`、`compare_profiles.py`；B1 profile、驗證與分析 |
 | 2026-10-29 | Claude (claude-opus-5-5) | 「先幫我建立一個 repo push 到 github，我想做版本管理」 | `.gitignore`、初始 commit 內容與 git bundle（由我自己建立 GitHub repo 並 push） |
 | 2026-11-03 | Claude (claude-opus-5-5) | 「先更新文件」 | 更新 `README.md`、`AI_USAGE.md`、`results/accuracy.txt` |
+| 2026-11-03 | Claude (claude-opus-5-5) | 「先繼續做」（X1） | 自訂指令 `qmac8`/`qmac4`/`qdot8`：Spike 擴充 `spike/customext/xqmac.cc`（修正 `customext.mk.in`）、`src/common/xqmac.h`、`test_xqmac.c`、`runtime/kernels/gemm_x1.h`、BMM 補 0、模型權重 16-byte 對齊（`inline_tflite_buffers.py`）、`qfc_b1.c`/`qfc_x1.c`、`xqmac_dis.py`；X1 profile、workload 分析、設計比較、15 張圖驗證；`docs/X1_自訂指令設計.md` |
+| 2026-11-03 | Claude (claude-opus-5-5) | 「requant 指令是？」、「你先做繼續做」（X2） | 自訂指令 `rqd`/`rqs`/`rqdm`/`rqsm`：`spike/customext/xrqnt.cc`、`src/common/xrqnt.h`、`test_xrqnt.c`、`runtime/kernels/requant_x2.h`、FC/BMM/CONV/ADD/SUB/MUL/MEAN kernel 的 X2 路徑、`qfc_x2.c`；X2 profile、workload 分析、設計比較、15 張圖驗證；`docs/X2_requant指令設計.md` |
+| 2026-11-03 | Claude (claude-opus-5-5) | 「你寫個教學，讓我可以完全了解做了什麼」 | `docs/專案導覽.html`（環境、執行流程、檔案架構、B0→X2 每一步的說明） |
+| 2026-11-03 | Claude (claude-opus-5-5) | 「老師說要能復現，從我 github 下載下來要能跑起來」 | 從 GitHub 全新 clone 驗證；`scripts/reproduce.sh`（一鍵重現與預期值比對）；Dockerfile 固定 Spike 版本；改寫 `README.md` |

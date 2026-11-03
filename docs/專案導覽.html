@@ -1,0 +1,1062 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>
+<title>RV64IMC DeiT 專案導覽</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap">
+<style>
+/* Layout: 固定左側目錄（像晶片 datasheet 的章節索引）+ 單欄正文；版本色 B0 灰 / B1 藍 / X1 琥珀 / X2 青綠 貫穿全頁 */
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --ink: #1a2130;
+  --muted: #586274;
+  --line: #dde2ea;
+  --accent: #2346b5;
+  --accent-soft: #e6ecfb;
+  --code-bg: #eef1f6;
+  --code-ink: #1d2533;
+  --b0: #7b8596;
+  --b1: #2f6fd6;
+  --x1: #b8730c;
+  --x2: #0d8577;
+  --ok: #1d8a4a;
+  --warn-bg: #fff6e5;
+  --warn-line: #e9b44c;
+  --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --font-display: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+  --font-label: "IBM Plex Sans Condensed", "Noto Sans TC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1218; --surface: #151a23; --ink: #e3e7ee; --muted: #9ba5b6; --line: #262e3b;
+    --accent: #86a2ff; --accent-soft: #1c2540; --code-bg: #1a202c; --code-ink: #dfe5ee;
+    --b0: #9aa3b2; --b1: #6d9cf0; --x1: #e3a23e; --x2: #3cc2b0; --ok: #4cc27c;
+    --warn-bg: #2a2214; --warn-line: #a7792a; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1218; --surface: #151a23; --ink: #e3e7ee; --muted: #9ba5b6; --line: #262e3b;
+  --accent: #86a2ff; --accent-soft: #1c2540; --code-bg: #1a202c; --code-ink: #dfe5ee;
+  --b0: #9aa3b2; --b1: #6d9cf0; --x1: #e3a23e; --x2: #3cc2b0; --ok: #4cc27c;
+  --warn-bg: #2a2214; --warn-line: #a7792a; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 16px; line-height: 1.75;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+.shell { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 48px; max-width: 1180px; margin: 0 auto; }
+@media (max-width: 960px) { .shell { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+
+/* ---------- 目錄 ---------- */
+nav.toc { position: sticky; top: env(safe-area-inset-top, 0px); align-self: start; max-height: 100vh; overflow-y: auto; padding-block: 32px; font-size: 14px; }
+nav.toc .brand { font-family: var(--font-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+nav.toc a { display: grid; grid-template-columns: 30px 1fr; color: var(--muted); text-decoration: none; padding: 5px 8px; border-radius: 6px; line-height: 1.45; }
+nav.toc a .n { font-family: var(--font-label); font-variant-numeric: tabular-nums; color: var(--muted); }
+nav.toc a:hover { background: var(--accent-soft); color: var(--ink); }
+nav.toc a.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+nav.toc ol ol { margin: 2px 0 4px 30px; }
+nav.toc ol ol a { grid-template-columns: 1fr; font-size: 13px; padding: 3px 8px; }
+@media (max-width: 960px) {
+  nav.toc { position: static; max-height: none; padding-block: 20px 0; }
+  nav.toc details:not([open]) ol { display: none; }
+}
+nav.toc summary { cursor: pointer; list-style: none; }
+@media (min-width: 961px) { nav.toc summary { pointer-events: none; } }
+
+/* ---------- 正文 ---------- */
+main { padding-block: 40px 96px; min-width: 0; max-width: 840px; }
+header.hero { padding-bottom: 28px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.eyebrow { font-family: var(--font-label); font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font-family: var(--font-display); font-size: clamp(30px, 5vw, 42px); line-height: 1.25; margin: 8px 0 14px; text-wrap: balance; }
+h2 { font-family: var(--font-display); font-size: 28px; line-height: 1.3; margin: 0 0 6px; text-wrap: balance; }
+h3 { font-size: 19px; margin: 34px 0 8px; line-height: 1.4; text-wrap: balance; }
+h4 { font-size: 16px; margin: 22px 0 4px; }
+p { margin: 10px 0; }
+.lead { font-size: 18px; color: var(--muted); max-width: 62ch; }
+section.chapter { padding-top: 56px; }
+.chapter-head { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: baseline; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.chapter-head .num { font-family: var(--font-label); font-size: 15px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.chapter-head .sub { grid-column: 2; color: var(--muted); font-size: 15px; }
+ul, ol.steps-text { padding-left: 1.3em; }
+li { margin: 4px 0; }
+strong { font-weight: 700; }
+
+code { font-family: var(--font-mono); font-size: .86em; background: var(--code-bg); color: var(--code-ink); padding: .1em .35em; border-radius: 4px; overflow-wrap: anywhere; }
+.codewrap { position: relative; margin: 14px 0; }
+pre { margin: 0; background: var(--code-bg); color: var(--code-ink); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-family: var(--font-mono); font-size: 13.5px; line-height: 1.6; }
+pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
+pre .c { color: var(--muted); }
+pre .hl { color: var(--x1); font-weight: 600; }
+pre .hl2 { color: var(--x2); font-weight: 600; }
+.copy { position: absolute; top: 8px; right: 8px; font: 500 12px var(--font-label); color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; cursor: pointer; }
+.copy:hover { color: var(--ink); }
+.codewrap .label { font: 500 12px var(--font-label); color: var(--muted); letter-spacing: .04em; margin-bottom: 4px; }
+
+.tablewrap { overflow-x: auto; margin: 14px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; line-height: 1.55; }
+th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--font-label); font-weight: 600; font-size: 13px; letter-spacing: .03em; color: var(--muted); background: var(--bg); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td code { white-space: nowrap; }
+
+.note { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+.warn { border-left: 3px solid var(--warn-line); background: var(--warn-bg); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+.note p, .warn p { margin: 4px 0; }
+
+details.deep { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); margin: 12px 0; }
+details.deep > summary { cursor: pointer; padding: 10px 14px; font-weight: 500; list-style: none; display: flex; gap: 10px; align-items: baseline; }
+details.deep > summary::before { content: "▸"; color: var(--accent); transition: transform .15s; display: inline-block; }
+details.deep[open] > summary::before { transform: rotate(90deg); }
+details.deep > summary .tag { font: 500 12px var(--font-mono); color: var(--muted); margin-left: auto; }
+details.deep > .body { padding: 0 16px 12px; border-top: 1px solid var(--line); }
+
+/* 版本標記 */
+.v { display: inline-block; font: 600 12px var(--font-label); letter-spacing: .04em; padding: 1px 7px; border-radius: 4px; color: var(--surface); vertical-align: 1px; }
+.v.b0 { background: var(--b0); } .v.b1 { background: var(--b1); } .v.x1 { background: var(--x1); } .v.x2 { background: var(--x2); }
+
+/* 成果長條圖 */
+.bars { display: grid; gap: 10px; margin: 18px 0 8px; }
+.bar { display: grid; grid-template-columns: 44px minmax(0, 1fr) 130px; gap: 12px; align-items: center; }
+.bar .name { font: 600 14px var(--font-label); }
+.bar .track { height: 22px; background: var(--code-bg); border-radius: 4px; overflow: hidden; }
+.bar .fill { height: 100%; border-radius: 4px; }
+.bar .val { font: 500 14px var(--font-label); font-variant-numeric: tabular-nums; text-align: right; }
+.bar .val small { color: var(--muted); font-weight: 500; }
+@media (max-width: 520px) { .bar { grid-template-columns: 36px minmax(0, 1fr); } .bar .val { grid-column: 2; text-align: left; margin-top: -6px; } }
+.caption { font-size: 13px; color: var(--muted); }
+
+/* 流程 */
+.flow { display: grid; gap: 0; margin: 16px 0; }
+.flow .step { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; position: relative; padding-bottom: 14px; }
+.flow .step::after { content: ""; position: absolute; left: 16px; top: 30px; bottom: 0; width: 2px; background: var(--line); }
+.flow .step:last-child::after { display: none; }
+.flow .dot { width: 34px; height: 30px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font: 600 14px var(--font-label); display: grid; place-items: center; }
+.flow .step h4 { margin: 2px 0 2px; }
+.flow .step p { margin: 2px 0; color: var(--muted); font-size: 15px; }
+.flow .where { font: 500 12px var(--font-label); letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+
+/* 三層環境圖 */
+.layers { display: grid; gap: 8px; margin: 16px 0; }
+.layer { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; background: var(--surface); display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; }
+.layer + .layer { margin-left: 22px; }
+.layer + .layer + .layer { margin-left: 44px; }
+.layer b { font-family: var(--font-label); font-size: 15px; }
+.layer span { color: var(--muted); font-size: 14.5px; }
+@media (max-width: 560px) { .layer { grid-template-columns: 1fr; gap: 2px; } .layer + .layer { margin-left: 10px; } .layer + .layer + .layer { margin-left: 20px; } }
+
+/* 檔案樹 */
+.tree { font-family: var(--font-mono); font-size: 13.5px; line-height: 1.7; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; white-space: pre; }
+.tree a { text-decoration: none; }
+.tree a:hover { text-decoration: underline; }
+.tree .d { color: var(--ink); font-weight: 600; }
+.tree .c { color: var(--muted); }
+
+/* 檔案說明卡 */
+.files { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); margin: 14px 0; }
+.file { padding: 12px 16px; border-bottom: 1px solid var(--line); scroll-margin-top: 16px; }
+.file:last-child { border-bottom: 0; }
+.file .path { font: 600 14px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
+.file .who { font: 500 12px var(--font-label); color: var(--muted); margin-left: 8px; letter-spacing: .03em; }
+.file p { margin: 4px 0 0; font-size: 15px; }
+.file:target { background: var(--accent-soft); }
+
+/* 指令比較：迴圈並排 */
+.loops { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 14px 0; }
+.loops > div { min-width: 0; }
+.loops .h { font: 600 13px var(--font-label); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; }
+.loops pre { font-size: 12.5px; }
+
+.kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 16px 0; }
+.kv > div { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--surface); }
+.kv .k { font: 500 12px var(--font-label); color: var(--muted); letter-spacing: .04em; }
+.kv .val { font: 600 22px var(--font-label); font-variant-numeric: tabular-nums; }
+.kv .val small { font-size: 13px; color: var(--muted); font-weight: 500; }
+
+.enc { font-family: var(--font-mono); font-size: 13px; display: grid; grid-template-columns: 7fr 5fr 5fr 3fr 5fr 7fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; margin: 12px 0; min-width: 520px; }
+.enc div { padding: 6px 4px; text-align: center; border-right: 1px solid var(--line); background: var(--surface); }
+.enc div:last-child { border-right: 0; }
+.enc .bits { font-size: 11px; color: var(--muted); background: var(--bg); }
+.enc .op { color: var(--x1); font-weight: 600; }
+.encwrap { overflow-x: auto; }
+
+footer { margin-top: 64px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+</style>
+
+<div class="shell">
+<nav class="toc" aria-label="目錄">
+  <details open>
+    <summary><div class="brand">期中 Project 導覽 · 目錄</div></summary>
+    <ol>
+      <li><a href="#overview"><span class="n">00</span>全貌與成果</a></li>
+      <li><a href="#env"><span class="n">01</span>環境設定</a></li>
+      <li><a href="#run"><span class="n">02</span>從零跑起來</a></li>
+      <li><a href="#tree"><span class="n">03</span>檔案架構</a></li>
+      <li><a href="#model"><span class="n">04</span>模型怎麼執行</a></li>
+      <li><a href="#b0"><span class="n">05</span>B0 基準</a></li>
+      <li><a href="#b1"><span class="n">06</span>B1 軟體優化</a></li>
+      <li><a href="#x1"><span class="n">07</span>X1 packed MAC</a></li>
+      <li><a href="#x2"><span class="n">08</span>X2 requant</a></li>
+      <li><a href="#tools"><span class="n">09</span>量測與分析工具</a></li>
+      <li><a href="#verify"><span class="n">10</span>驗證總表</a></li>
+      <li><a href="#cheat"><span class="n">11</span>指令速查與常見問題</a></li>
+    </ol>
+  </details>
+</nav>
+
+<main>
+<header class="hero">
+  <div class="eyebrow">EE6455 高等計算機結構 · Term Project 期中</div>
+  <h1>在 RV64IMC 上跑 W8A8 DeiT-Tiny，再用自訂指令把它變快</h1>
+  <p class="lead">這份導覽從環境、模型怎麼來、程式怎麼跑起來，一路講到 B0 → B1 → X1 → X2 每一步改了什麼、為什麼改、改在哪個檔案。每個數字都可以在 <code>results/</code> 裡找到出處。</p>
+</header>
+
+<!-- ===================================================== 00 -->
+<section class="chapter" id="overview">
+  <div class="chapter-head"><span class="num">00</span><h2>全貌與成果</h2><span class="sub">這個專案在做什麼，四個版本差在哪</span></div>
+
+  <p>目標是在一顆<strong>只有整數指令的 64 位元 RISC-V 處理器（RV64IMC）</strong>上，不靠作業系統（bare-metal），執行一個 <strong>INT8 量化的影像分類 Transformer（DeiT-Tiny）</strong>。先量出瓶頸，再設計新的指令讓它變快。期中在 Spike 模擬器上完成，期末要把指令做進 CV-Wally 的 RTL。</p>
+
+  <h3>一次推論需要幾條指令</h3>
+  <div class="bars" role="img" aria-label="四個版本的推論指令數長條圖">
+    <div class="bar"><span class="name" style="color:var(--b0)">B0</span><div class="track"><div class="fill" style="width:100%;background:var(--b0)"></div></div><span class="val">126.2 億 <small>1.00×</small></span></div>
+    <div class="bar"><span class="name" style="color:var(--b1)">B1</span><div class="track"><div class="fill" style="width:34.56%;background:var(--b1)"></div></div><span class="val">43.6 億 <small>2.89×</small></span></div>
+    <div class="bar"><span class="name" style="color:var(--x1)">X1</span><div class="track"><div class="fill" style="width:7.90%;background:var(--x1)"></div></div><span class="val">9.96 億 <small>12.66×</small></span></div>
+    <div class="bar"><span class="name" style="color:var(--x2)">X2</span><div class="track"><div class="fill" style="width:5.19%;background:var(--x2)"></div></div><span class="val">6.55 億 <small>19.26×</small></span></div>
+  </div>
+  <p class="caption">長條長度與指令數成正比（線性刻度）。一張 224×224 圖片、一次完整推論，Spike 的 <code>instret</code> 計數。</p>
+
+  <div class="tablewrap"><table>
+    <thead><tr><th>版本</th><th>做了什麼</th><th class="num">推論指令數</th><th class="num">MAC / 指令</th><th class="num">load / MAC</th></tr></thead>
+    <tbody>
+      <tr><td><span class="v b0">B0</span></td><td>LiteRT Micro 原本的 reference kernel，移植到 bare-metal、不用浮點、與 Python 結果逐位元相同</td><td class="num">12,617,764,559</td><td class="num">0.099</td><td class="num">2.488</td></tr>
+      <tr><td><span class="v b1">B1</span></td><td>只用 RV64IMC 原有指令的軟體優化（zero-point 移出迴圈、暫存器分塊、查表…）</td><td class="num">4,360,280,610</td><td class="num">0.288</td><td class="num">0.817</td></tr>
+      <tr><td><span class="v x1">X1</span></td><td>新增自訂指令 <code>qmac8</code>：一條指令做 8 個 INT8 乘加</td><td class="num">996,356,423</td><td class="num">1.258</td><td class="num">0.166</td></tr>
+      <tr><td><span class="v x2">X2</span></td><td>再新增 <code>rqd</code> / <code>rqs</code>：一條指令做完 requant（int32 → int8）</td><td class="num">655,046,648</td><td class="num">1.914</td><td class="num">0.150</td></tr>
+    </tbody>
+  </table></div>
+
+  <p>四個版本都通過同樣的驗證：15 張圖片的輸出與電腦版 LiteRT <strong>逐位元相同</strong>（1000 個輸出 0 個不一致），而且整個程式從開機到結束 <strong>0 次浮點運算</strong>。</p>
+
+  <h3>三個關鍵名詞</h3>
+  <div class="tablewrap"><table>
+    <tbody>
+      <tr><td><strong>W8A8</strong></td><td>權重（Weight）與每層的輸入輸出（Activation）都存成 8 位元整數。乘加的中間結果用 int32 累加，最後再換回 int8（這一步叫 requant）。這是 TFLite 官方的 INT8 量化規格。</td></tr>
+      <tr><td><strong>MAC</strong></td><td>Multiply-Accumulate，乘加一次 <code>acc += x·w</code>。DeiT-Tiny 一次推論有 1,253,683,200 個 MAC，由模型形狀算出來（<code>results/model_macs.txt</code>）。</td></tr>
+      <tr><td><strong>動態指令數</strong></td><td>程式實際執行了幾條指令（迴圈跑 100 圈算 100 次）。Spike 不模擬時序，所以期中用指令數當主要指標；cycle 與 CPI 留到期末的 RTL。</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>兩條程式線</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th></th><th>完整模型 <code>runtime/</code></th><th>微基準 <code>src/</code></th></tr></thead>
+    <tbody>
+      <tr><td>內容</td><td>用 LiteRT Micro（TensorFlow Lite for Microcontrollers）執行完整 DeiT-Tiny（489 個運算）</td><td>自己寫的單一 kernel：FC、矩陣乘、softmax、layernorm、GELU、add</td></tr>
+      <tr><td>用途</td><td>四個版本的主要比較、瓶頸分析</td><td>規格要求的 microbenchmark；新指令的第一個試驗場</td></tr>
+      <tr><td>正確性</td><td>與 Python LiteRT 逐位元相同</td><td>與 Python 參考算法逐位元相同</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ===================================================== 01 -->
+<section class="chapter" id="env">
+  <div class="chapter-head"><span class="num">01</span><h2>環境設定</h2><span class="sub">Mac → Docker 容器 → Spike 三層</span></div>
+
+  <div class="layers">
+    <div class="layer"><b>你的 Mac</b><span>放所有程式碼與結果（「期中project」資料夾），用 VS Code 編輯；git 也在這裡操作。Python 量化環境也在 Mac 上。</span></div>
+    <div class="layer"><b>Docker 容器 <code>rv64-dev</code></b><span>一個 Linux 環境，提供工具：RISC-V GCC 15.2、Spike、g++、make、Python。容器裡的 <code>/work</code> 就是 Mac 上的專案資料夾（掛載進去的，不是複製）。</span></div>
+    <div class="layer"><b>Spike</b><span>RISC-V 官方的指令集模擬器，模擬一顆 RV64 CPU。我們的程式實際上是跑在這裡。</span></div>
+  </div>
+
+  <h3>Dockerfile 裝了什麼</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>工具</th><th>來源</th><th>用途</th></tr></thead>
+    <tbody>
+      <tr><td>RISC-V GCC（<code>riscv-none-elf-gcc</code>）</td><td>xPack 預編譯版 15.2.0-1，自動選 arm64（Apple Silicon）或 x64</td><td>把 C/C++ 編成 RV64IMC 的執行檔</td></tr>
+      <tr><td>Spike</td><td>從 GitHub 編譯，裝在 <code>/opt/riscv</code></td><td>B0 / B1 用；不含我們的自訂指令</td></tr>
+      <tr><td>pk（proxy kernel）</td><td>從 GitHub 編譯</td><td>本專案沒用到（我們是 bare-metal），保留給一般測試</td></tr>
+      <tr><td>build-essential、dtc、python3</td><td>apt</td><td>電腦端的 g++（產生離線參數表）、Spike 需要的 dtc、分析腳本</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="codewrap"><div class="label">Mac 終端機，在專案資料夾</div><pre><code>docker build -t rv64-dev .
+docker run --rm -it -v "$PWD":/work rv64-dev bash</code></pre></div>
+  <p><code>docker build</code> 只要做一次。之後每次要編譯或執行，先用 <code>docker run</code> 進入容器，提示字元變成 <code>root@…:/work#</code> 就代表已經在容器裡。<code>--rm</code> 表示離開後容器自動刪除，但 <code>/work</code> 裡的檔案在 Mac 上，不會消失。</p>
+
+  <h3>兩份 Spike</h3>
+  <p>自訂指令要寫進 Spike 的原始碼，所以專案裡另外放了一份 Spike（<code>spike/</code>，commit 7ab2efd）。</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Spike</th><th>位置</th><th>誰用</th></tr></thead>
+    <tbody>
+      <tr><td>容器內建</td><td><code>/opt/riscv/bin/spike</code>（指令名稱就是 <code>spike</code>）</td><td>B0、B1</td></tr>
+      <tr><td>專案內</td><td><code>/work/spike/build/spike</code> + <code>libcustomext.so</code></td><td>X1、X2（Makefile 會自動選這一份）</td></tr>
+    </tbody>
+  </table></div>
+  <div class="codewrap"><div class="label">容器內，第一次約 5～10 分鐘；改了 Spike 原始碼後再跑一次</div><pre><code>bash /work/scripts/build_spike.sh</code></pre></div>
+  <p>它會產生兩個檔案：<code>spike</code>（模擬器本體）和 <code>libcustomext.so</code>（我們的自訂指令，執行時用 <code>--extlib</code> 載入）。如果改了 <code>spike/customext/customext.mk.in</code>（加了新的指令檔），先刪掉 <code>spike/build/Makefile</code> 讓它重新設定。</p>
+
+  <div class="warn">
+    <p><strong>zsh 貼指令的兩個陷阱</strong></p>
+    <p>1. Mac 的 zsh 在互動模式下不把 <code>#</code> 當註解，指令後面附的說明會被當成參數（今天遇到的 <code>git tag x1 # …</code> → <code>too many arguments</code>）。貼上前把註解拿掉。</p>
+    <p>2. <code>/work</code> 只存在於容器裡。在 Mac 終端機執行 <code>cd /work</code> 會找不到，要先 <code>docker run</code>。</p>
+  </div>
+
+  <h3>沒有 Docker 的工作站</h3>
+  <p><code>scripts/setup_workstation.sh</code> 可以在系上工作站（沒有 root 權限）安裝相同的 GCC、dtc、Spike。</p>
+</section>
+
+<!-- ===================================================== 02 -->
+<section class="chapter" id="run">
+  <div class="chapter-head"><span class="num">02</span><h2>從零跑起來</h2><span class="sub">從下載模型到在 Spike 上看到 PASS</span></div>
+
+  <div class="note"><p><strong>最快的方式：從 GitHub 一鍵重現</strong></p></div>
+  <div class="codewrap"><div class="label">Mac 終端機</div><pre><code>git clone https://github.com/renenxie/rv64imc-quantized-deit.git
+cd rv64imc-quantized-deit
+docker build -t rv64-dev .
+docker run --rm -it -v "$PWD":/work rv64-dev bash</code></pre></div>
+  <div class="codewrap"><div class="label">容器內</div><pre><code>bash /work/scripts/reproduce.sh</code></pre></div>
+  <p><code>reproduce.sh</code> 依序編譯 Spike → 自訂指令測試 → 微基準 → B0 / B1 / X1 / X2 完整模型 → X2 的 15 張圖驗證，最後把每個版本的指令數與預期值比對，全部通過時印出「全部通過」。加 <code>--quick</code> 只跑四個版本的完整模型。下面是每一步的細節。</p>
+
+  <p>整條流程分兩段：<strong>電腦端（Python）</strong>產生 INT8 模型與參考答案；<strong>容器端</strong>編譯成 RISC-V 程式並在 Spike 上執行。<code>models/deit_tiny_int8.tflite</code> 與測試圖片已經放在 repo 裡，所以平常只需要跑第 6 步之後。</p>
+
+  <div class="flow">
+    <div class="step"><div class="dot">1</div><div><span class="where">Mac · Python</span><h4>下載 FP32 模型</h4><p>HuggingFace <code>litert-community/deit_tiny_patch16_224</code> 的 <code>model.tflite</code>（timm 的 DeiT-Tiny 轉成 LiteRT 格式），存成 <code>models/deit_tiny_fp32.tflite</code>。</p></div></div>
+    <div class="step"><div class="dot">2</div><div><span class="where">Mac · Python</span><h4>準備圖片</h4><p>從 <code>Multimodal-Fatima/Imagenette_validation</code> 下載 parquet，用 <code>prepare_imagenette.py</code> 解成 JPEG：每類 20 張校正、100 張評估（10 類共 200 / 1000 張）。</p></div></div>
+    <div class="step"><div class="dot">3</div><div><span class="where">Mac · Python</span><h4>量化成完全 INT8</h4><p><code>quantize_deit.py</code>：修正模型 → AI Edge Quantizer（<code>static_wi8_ai8</code>，200 張校正）→ 權重搬回模型內並 16-byte 對齊 → 檢查沒有浮點。</p></div></div>
+    <div class="step"><div class="dot">4</div><div><span class="where">Mac · Python</span><h4>檢查與評估</h4><p><code>check_no_float.py</code> 確認 489 個運算都是整數；<code>eval_tflite.py</code> 量 1000 張的準確率。</p></div></div>
+    <div class="step"><div class="dot">5</div><div><span class="where">Mac · Python</span><h4>產生 RISC-V 用的輸入與參考答案</h4><p><code>make_runtime_io.py</code> 把一張圖前處理、量化成 INT8 輸入，並用電腦版 LiteRT 算出答案（golden）。</p></div></div>
+    <div class="step"><div class="dot">6</div><div><span class="where">容器</span><h4>編譯</h4><p><code>make</code>：先在電腦端產生離線參數表，再把 LiteRT Micro + kernel + 模型編成一個 RISC-V 執行檔。</p></div></div>
+    <div class="step"><div class="dot">7</div><div><span class="where">容器</span><h4>在 Spike 上執行</h4><p><code>make run</code>：推論一次，與 golden 逐位元比對，印出 RESULT。</p></div></div>
+    <div class="step"><div class="dot">8</div><div><span class="where">容器</span><h4>驗證、量測、分析</h4><p>15 張圖驗證、各運算指令數、workload 分析、微基準與自訂指令測試。</p></div></div>
+  </div>
+
+  <h3>步驟 1～5：模型與資料（Mac 的 Python 環境）</h3>
+  <p>需要 <code>pip install ai-edge-litert ai-edge-quantizer pillow pyarrow</code>。</p>
+  <div class="codewrap"><pre><code>python3 scripts/prepare_imagenette.py &lt;下載的 parquet&gt; --calib 20 --eval 100
+python3 scripts/quantize_deit.py models/deit_tiny_fp32.tflite models/deit_tiny_int8.tflite --calib 200
+python3 scripts/check_no_float.py models/deit_tiny_int8.tflite
+python3 scripts/eval_tflite.py models/deit_tiny_int8.tflite
+python3 scripts/make_runtime_io.py models/deit_tiny_int8.tflite runtime/build/io</code></pre></div>
+
+  <details class="deep"><summary>量化時對模型做的四件事<span class="tag">scripts/quantize_deit.py</span></summary><div class="body">
+    <ol class="steps-text">
+      <li><strong>重複的 tensor 名稱加編號</strong>：量化工具要求名稱唯一。</li>
+      <li><strong>36 個 SQUEEZE 換成等價的 RESHAPE</strong>：量化工具不支援 INT8 的 SQUEEZE，會把它留成浮點並在前後插入 DEQUANTIZE / QUANTIZE。SQUEEZE 只是拿掉長度 1 的維度，與輸出同形狀的 RESHAPE 完全等價，而 RESHAPE 可以量化。改完先用 3 張圖確認 FP32 輸出完全不變。</li>
+      <li><strong>權重搬回 flatbuffer 內</strong>（<code>inline_tflite_buffers.py</code>）：AI Edge Quantizer 把權重放在檔案尾端，LiteRT Micro 讀不到。搬的同時把每個權重對齊到 16 byte（TFLite schema 規定的 <code>force_align: 16</code>；Python 的 flatbuffers 不理會這個規定，X1 時才發現並修正）。</li>
+      <li><strong>檢查</strong>：任何運算的輸入輸出不能是浮點，否則中止。</li>
+    </ol>
+    <p>結果：權重 per-channel INT8、activation INT8、bias INT32。</p>
+  </div></details>
+
+  <div class="tablewrap"><table>
+    <thead><tr><th>模型</th><th class="num">Top-1</th><th class="num">Top-5</th></tr></thead>
+    <tbody>
+      <tr><td>FP32（原始）</td><td class="num">80.80%</td><td class="num">95.10%</td></tr>
+      <tr><td>INT8（完全整數，W8A8）</td><td class="num">75.40%</td><td class="num">93.50%</td></tr>
+    </tbody>
+  </table></div>
+  <p class="caption">Imagenette 1000 張（ImageNet 的 10 類子集），<code>results/accuracy.txt</code>。</p>
+
+  <h3>步驟 6～7：編譯與執行（容器）</h3>
+  <div class="codewrap"><div class="label">容器內</div><pre><code>cd /work/runtime
+make -j8                      <span class="c"># B0（預設）</span>
+make run
+make -j8 VARIANT=b1 &amp;&amp; make VARIANT=b1 run
+make -j8 VARIANT=x1 &amp;&amp; make VARIANT=x1 run   <span class="c"># 需要先 build_spike.sh</span>
+make -j8 VARIANT=x2 &amp;&amp; make VARIANT=x2 run</code></pre></div>
+  <p>（上面的 <code>#</code> 註解在容器的 bash 裡沒問題；貼到 Mac 的 zsh 時要拿掉。）</p>
+
+  <p>每個版本的輸出長這樣（X2）：</p>
+  <div class="codewrap"><pre><code>初始化（AllocateTensors）：41016408 條指令，軟體浮點呼叫 0 次
+arena 使用量：1586592 bytes（配置 8388608）
+初始化參數：讀離線參數表（offline_params.bin），不做浮點計算
+X1 GEMM 走回 B1 版本的呼叫次數：0
+RESULT model=deit_tiny_int8 invoke_insts=655046648 fp_calls_in_invoke=0 fp_calls_total=0 top1=0 golden_top1=0 mismatches=0 maxdiff=0 status=PASS</code></pre></div>
+
+  <div class="tablewrap"><table>
+    <thead><tr><th>欄位</th><th>意思</th></tr></thead>
+    <tbody>
+      <tr><td><code>invoke_insts</code></td><td>一次推論的動態指令數：<code>Invoke()</code> 前後各讀一次 <code>instret</code> 計數器相減</td></tr>
+      <tr><td><code>fp_calls_in_invoke</code> / <code>fp_calls_total</code></td><td>推論中 / 整個程式的軟體浮點函式呼叫次數，必須是 0</td></tr>
+      <tr><td><code>top1</code> / <code>golden_top1</code></td><td>RISC-V 與 Python 預測的類別編號</td></tr>
+      <tr><td><code>mismatches</code> / <code>maxdiff</code></td><td>1000 個輸出中與 golden 不同的個數 / 最大差距</td></tr>
+      <tr><td><code>status</code></td><td>mismatches = 0 而且浮點呼叫 = 0 才是 PASS</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>步驟 8：驗證、量測、分析</h3>
+  <div class="codewrap"><div class="label">容器內</div><pre><code>cd /work/runtime
+make VARIANT=x2 profile        <span class="c"># 各運算指令數 → results/runtime_x2_profile.md</span>
+make VARIANT=x2 analysis       <span class="c"># 熱點迴圈、指令組成 → results/workload_x2.md（需先 profile）</span>
+VARIANT=x2 bash ../scripts/verify_images.sh   <span class="c"># 15 張圖逐位元驗證</span>
+make audit                     <span class="c"># 離線參數表 vs 目標端用浮點重算，逐筆比對</span>
+
+cd /work
+make test                      <span class="c"># 微基準：全部 kernel 與 golden 比對</span>
+make test-fc KERNEL=qfc_x2     <span class="c"># FC 微基準的某個版本</span>
+make test-xqmac                <span class="c"># qmac8 指令測試</span>
+make test-xrqnt                <span class="c"># requant 指令測試</span></code></pre></div>
+</section>
+
+<!-- ===================================================== 03 -->
+<section class="chapter" id="tree">
+  <div class="chapter-head"><span class="num">03</span><h2>檔案架構</h2><span class="sub">點檔名跳到說明；顏色標記這個檔案在哪個版本加入</span></div>
+
+<div class="tree"><span class="d">期中project/</span>
+├── <a href="#f-dockerfile">Dockerfile</a>                    <span class="c">開發環境</span>
+├── <a href="#f-rootmake">Makefile</a>                      <span class="c">微基準與指令測試</span>
+├── README.md · AI_USAGE.md
+├── <span class="d">models/</span>deit_tiny_int8.tflite     <span class="c">W8A8 模型（489 個運算）</span>
+├── <span class="d">runtime/</span>                      <span class="c">★ 完整模型</span>
+│   ├── <a href="#f-rtmake">Makefile</a>                  <span class="c">VARIANT=b0/b1/x1/x2；run / profile / analysis…</span>
+│   ├── <a href="#f-main">main.cc</a>                   <span class="c">載入 → 初始化 → 推論 → 量測 → 比對</span>
+│   ├── <a href="#f-resolver">op_resolver.h</a>             <span class="c">運算 → kernel 對照</span>
+│   ├── <a href="#f-data">data.S</a>                    <span class="c">把模型、圖片、答案、參數表嵌進執行檔</span>
+│   ├── <span class="d">bsp/</span>                      <span class="c">bare-metal 支援</span>
+│   │   ├── <a href="#f-bsp">link_tflm.ld · newlib_stubs.c · platform.cc · fp_counter.c</a>
+│   ├── <span class="d">kernels/</span>
+│   │   ├── <a href="#f-gelu">gelu_int8.cc</a>          <span class="c">B0 補的 GELU</span>
+│   │   ├── <a href="#f-gemmb1">gemm_b1.h</a>             <span class="c">B1 內積核心（FC/BMM/CONV 共用）</span>
+│   │   ├── <a href="#f-reqb1">requant_b1.h</a>          <span class="c">B1 可內嵌的 requant</span>
+│   │   ├── <a href="#f-fcb1">fully_connected_b1.cc</a> · <a href="#f-bmmb1">batch_matmul_b1.cc</a> · <a href="#f-convb1">conv_b1.cc</a>
+│   │   ├── <a href="#f-smb1">softmax_b1.cc</a> · <a href="#f-ewb1">elementwise_b1.cc</a>   <span class="c">（ADD/SUB/MUL/MEAN）</span>
+│   │   ├── <a href="#f-gemmx1">gemm_x1.h · gemm_x1.cc</a>  <span class="c">X1：qmac8 內積</span>
+│   │   └── <a href="#f-reqx2">requant_x2.h</a>          <span class="c">X2：rqd / rqs</span>
+│   ├── <span class="d">tools/</span><a href="#f-genparams">gen_offline_params.cc</a>  <span class="c">電腦端：產生離線參數表</span>
+│   └── <span class="d">tflm/</span>                     <span class="c">LiteRT Micro 原始碼（修改處標 [期中project 修改]）</span>
+├── <span class="d">src/</span>                          <span class="c">微基準</span>
+│   ├── <span class="d">common/</span>  <a href="#f-crt0">crt0.S · link.ld · syscalls.c · perf.h</a> · <a href="#f-xh">xqmac.h · xrqnt.h</a>
+│   ├── <span class="d">kernels/</span> <a href="#f-qfc">qfc_b0/b1/x1/x2.c</a> · matmul/softmax/layernorm/gelu/add_b0.c · requant.h
+│   └── <span class="d">tests/</span>   test_fc.c · test_*.c · <a href="#f-tx">test_xqmac.c · test_xrqnt.c</a>
+├── <span class="d">spike/</span>                        <span class="c">Spike 原始碼</span>
+│   └── <span class="d">customext/</span> <a href="#f-xqmac">xqmac.cc</a> · <a href="#f-xrqnt">xrqnt.cc</a> · <a href="#f-mkin">customext.mk.in</a>
+├── <span class="d">scripts/</span>                      <span class="c">Python 工具與 shell 腳本（見第 09 章）</span>
+├── <span class="d">results/</span>                      <span class="c">所有量測結果</span>
+└── <span class="d">docs/</span>                         <span class="c">X1、X2 設計文件、無浮點說明、程式架構筆記</span></div>
+
+  <h3>完整模型 <code>runtime/</code></h3>
+  <div class="files">
+    <div class="file" id="f-rtmake"><span class="path">runtime/Makefile</span><span class="who">全部版本</span><p>用 <code>VARIANT</code> 選版本：b0（預設）、b1（<code>-DDEIT_B1</code>）、x1（再加 <code>-DDEIT_X1</code>，Spike 加 <code>_xqmac</code> 與 <code>--extlib</code>）、x2（再加 <code>-DDEIT_X2</code>，Spike 加 <code>_xqmac_xrqnt</code>）。每個版本的目的檔放不同資料夾（<code>build/obj-p2_x1/</code>…），執行檔叫 <code>build/deit_x1.elf</code> 等，互不干擾。設計比較用 <code>X1_INSN=qmac4/qdot8</code>、<code>X2_INSN=rqdm</code>。</p></div>
+    <div class="file" id="f-main"><span class="path">runtime/main.cc</span><span class="who">B0，X1 加一行</span><p>程式進入點。解析嵌入的模型 → 註冊運算 → <code>AllocateTensors()</code>（初始化）→ 讀 <code>instret</code> → <code>Invoke()</code>（推論）→ 再讀 <code>instret</code> → 與 golden 比對、印 RESULT。<code>-DPROFILE</code> 時掛上 <code>InstretProfiler</code>，記錄每個運算前後的 <code>instret</code>；<code>-DDUMP</code> 時印出每個運算輸出的檢查碼（除錯用）。X1 之後多印 GEMM 走回 B1 的次數。</p></div>
+    <div class="file" id="f-resolver"><span class="path">runtime/op_resolver.h</span><span class="who">B0 / B1</span><p>告訴 LiteRT Micro 每種運算用哪個 kernel 函式。<code>DEIT_B1</code> 時把 FC、BMM、CONV、SOFTMAX、ADD、SUB、MUL、MEAN 換成 <code>Register_*_B1</code>。X1 / X2 沒有新的註冊：它們沿用 B1 的 kernel 檔，只在檔案內用 <code>#if DEIT_X1 / DEIT_X2</code> 換掉內層。</p></div>
+    <div class="file" id="f-data"><span class="path">runtime/data.S</span><span class="who">B0</span><p>bare-metal 沒有檔案系統，所以用組合語言的 <code>.incbin</code> 把四個檔案原封不動放進執行檔：模型、輸入圖片、參考答案、離線參數表。每個都 <code>.balign 16</code>。</p></div>
+    <div class="file" id="f-bsp"><span class="path">runtime/bsp/</span><span class="who">B0</span><p><code>link_tflm.ld</code>：記憶體配置（程式從 0x80000000 開始，含 C++ 靜態建構子、heap）。<code>newlib_stubs.c</code>：<code>printf</code>、<code>exit</code> 透過 Spike 的 HTIF（<code>tohost</code>）輸出。<code>platform.cc</code>：LiteRT Micro 的計時改成讀 <code>instret</code>。<code>fp_counter.c</code>：用連結器的 <code>--wrap</code> 攔截所有軟體浮點與數學函式（<code>__mulsf3</code>、<code>__adddf3</code>、<code>expf</code>…），每被呼叫一次計數加 1。</p></div>
+    <div class="file" id="f-gelu"><span class="path">runtime/kernels/gelu_int8.cc</span><span class="who">B0</span><p>LiteRT Micro 沒有 GELU，自己補。做法與電腦版 TFLite 相同：初始化時對 256 種 INT8 輸入各算一次 GELU 存成查表，推論時 <code>out[i] = lut[in[i]]</code>。查表本身從離線參數表讀出。</p></div>
+    <div class="file" id="f-genparams"><span class="path">runtime/tools/gen_offline_params.cc</span><span class="who">B0</span><p>在電腦（容器的 x86/arm g++）上執行的小程式：用「記錄模式」跑一次 <code>AllocateTensors()</code>，把每個運算 Prepare 算出的整數參數存成 <code>build/offline_params.bin</code>（464 筆、186,780 bytes）。詳見第 05 章。</p></div>
+    <div class="file" id="f-gemmb1"><span class="path">runtime/kernels/gemm_b1.h</span><span class="who">B1，X1 加分派</span><p>FC、BMM、CONV 共用的 INT8 內積核心 <code>C[i][j] = Σ_k A[i][k]·B[j][k]</code>。2×4 暫存器分塊、展開 4 次。算完每個元素呼叫各 kernel 傳進來的 <code>finalize(i, j, acc)</code>（做 bias、requant）。X1 時檔尾的 <code>b1::GemmInt8</code> 改成：對齊就走 <code>x1::GemmInt8Aligned</code>，否則走原本的版本。</p></div>
+    <div class="file" id="f-reqb1"><span class="path">runtime/kernels/requant_b1.h</span><span class="who">B1</span><p>LiteRT Micro 的 <code>MultiplyByQuantizedMultiplier</code> 寫在 .cc 裡，不能內嵌，每個元素都要付函式呼叫的成本。這裡用同樣的步驟寫成 inline 函式，結果相同。</p></div>
+    <div class="file" id="f-fcb1"><span class="path">runtime/kernels/fully_connected_b1.cc</span><span class="who">B1，X2 加 rqs</span><p>FC 的 B1 kernel。初始化時算好 <code>bias_eff[n] = bias[n] + input_offset·Σ_k w[n][k]</code>，推論時呼叫 <code>GemmInt8</code>，每個輸出做 per-channel requant（一次四捨五入）。X2：初始化時把每個通道的 (M, shift, zp) 打包成 64 位元，requant 換成一條 <code>rqs</code>。</p></div>
+    <div class="file" id="f-bmmb1"><span class="path">runtime/kernels/batch_matmul_b1.cc</span><span class="who">B1，X1 補 0，X2 加 rqd</span><p>attention 的兩個矩陣乘法：Q·Kᵀ（K = 64）與 P·V（K = 197）。兩邊 zero-point 都移出迴圈（改成列和、行和修正）。X1：P·V 的 K = 197 不是 8 的倍數，複製到 K = 200 的暫存區（補 0）。X2：requant 換成 <code>rqd</code>。</p></div>
+    <div class="file" id="f-convb1"><span class="path">runtime/kernels/conv_b1.cc</span><span class="who">B1，X2 加 rqd</span><p>DeiT 唯一的卷積（patch embedding，16×16、stride 16）。im2col：把每個 16×16×3 的區塊攤平成一列，卷積變成 196×768 乘 768×192 的矩陣乘法，用同一個 GEMM。</p></div>
+    <div class="file" id="f-smb1"><span class="path">runtime/kernels/softmax_b1.cc</span><span class="who">B1</span><p>輸入是 INT8，所以「輸入 − 該列最大值」只有 0～−255 共 256 種。初始化時用 B0 同一個整數函式把 256 種 exp 結果算好存表，推論時查表，取代每個元素兩次約 89 條指令的定點 exp。</p></div>
+    <div class="file" id="f-ewb1"><span class="path">runtime/kernels/elementwise_b1.cc</span><span class="who">B1，X2 加 rqd</span><p>ADD、SUB、MUL、MEAN（組成 LayerNorm 與 residual）。只處理 DeiT 出現的 broadcast 形狀，省掉多維索引計算；ADD/SUB 兩個輸入的 requant 做成 256 格查表；MEAN 直接逐列加總。X2：輸出的 requant 換成 <code>rqd</code>。</p></div>
+    <div class="file" id="f-gemmx1"><span class="path">runtime/kernels/gemm_x1.h · gemm_x1.cc</span><span class="who">X1</span><p>用 <code>qmac8</code> 的內積：迴圈結構與 B1 相同，每 8 個 k 只要 6 次 <code>ld</code> + 8 次 <code>qmac8</code>。用 <code>XQMAC_MODE</code> 切換 qmac8 / qmac4 / qdot8 做設計比較。<code>gemm_x1.cc</code> 只定義「走回 B1 的次數」計數器。</p></div>
+    <div class="file" id="f-reqx2"><span class="path">runtime/kernels/requant_x2.h</span><span class="who">X2</span><p><code>x2::Pack(M, shift, zp)</code> 打包參數；<code>x2::RqDouble</code> / <code>RqSingle</code> 包裝 <code>rqd</code> / <code>rqs</code>；<code>x2::Fits</code> 檢查是否適用（輸出範圍是完整 int8、shift 在範圍內）。<code>XRQNT_FULL=0</code> 時改用 <code>rqdm</code> / <code>rqsm</code> 做設計比較。</p></div>
+  </div>
+
+  <h3>Spike 與自訂指令</h3>
+  <div class="files">
+    <div class="file" id="f-xqmac"><span class="path">spike/customext/xqmac.cc</span><span class="who">X1</span><p>Spike 的擴充模組：<code>qmac8</code>、<code>qmac4</code>、<code>qdot8</code> 三條指令的執行函式與反組譯名稱，用 <code>REGISTER_EXTENSION(qmac, …)</code> 註冊，ISA 字串加 <code>_xqmac</code> 才啟用。</p></div>
+    <div class="file" id="f-xrqnt"><span class="path">spike/customext/xrqnt.cc</span><span class="who">X2</span><p><code>rqd</code>、<code>rqs</code>、<code>rqdm</code>、<code>rqsm</code> 四條 requant 指令，照 LiteRT Micro 的整數程式碼實作，ISA 字串加 <code>_xrqnt</code> 啟用。</p></div>
+    <div class="file" id="f-mkin"><span class="path">spike/customext/customext.mk.in</span><span class="who">X1 修改</span><p>決定哪些 .cc 編進 <code>libcustomext.so</code>。改了兩件事：加入 <code>xqmac.cc</code>、<code>xrqnt.cc</code>；不再把 Spike 核心的靜態函式庫連進 .so（原本的設定會讓裝置被註冊兩次，Spike 直接中止）。</p></div>
+  </div>
+
+  <h3>微基準與測試 <code>src/</code></h3>
+  <div class="files">
+    <div class="file" id="f-crt0"><span class="path">src/common/crt0.S · link.ld · syscalls.c · perf.h</span><span class="who">B0</span><p>最小的 bare-metal 執行環境：<code>crt0.S</code> 設定 stack、清 .bss、呼叫 <code>main</code>；<code>syscalls.c</code> 透過 HTIF 提供只支援整數格式的 <code>printf</code> 與 <code>exit</code>；<code>perf.h</code> 讀 <code>instret</code>。<code>runtime/</code> 也共用這個 <code>crt0.S</code>。</p></div>
+    <div class="file" id="f-xh"><span class="path">src/common/xqmac.h · xrqnt.h</span><span class="who">X1 / X2</span><p>自訂指令的 C 介面。組譯器不認得新指令，所以用 <code>.insn r 0x0b, funct3, funct7, rd, rs1, rs2</code> 直接寫編碼，GCC 仍然負責分配暫存器。</p></div>
+    <div class="file" id="f-qfc"><span class="path">src/kernels/qfc_b0.c · qfc_b1.c · qfc_x1.c · qfc_x2.c</span><span class="who">各版本</span><p>單層 FC 的四個版本：三層迴圈（B0）→ zero-point 折疊 + 2×4 分塊（B1）→ 加 qmac8（X1）→ 加 rqd（X2）。用 <code>make test-fc KERNEL=…</code> 測試與量指令數。</p></div>
+    <div class="file" id="f-tx"><span class="path">src/tests/test_xqmac.c · test_xrqnt.c</span><span class="who">X1 / X2</span><p>指令驗證：邊界值（directed）、大量隨機值與 C 參考模型比對，Makefile 還會確認沒開擴充時同一個程式會觸發非法指令。</p></div>
+    <div class="file" id="f-rootmake"><span class="path">Makefile（根目錄）</span><span class="who">全部</span><p><code>make test</code>（全部微基準）、<code>test-fc</code>、<code>test-ops</code>、<code>test-xqmac</code>、<code>test-xrqnt</code>、<code>imix</code>（指令組成）、<code>size</code>、<code>nofp</code>。</p></div>
+    <div class="file" id="f-dockerfile"><span class="path">Dockerfile</span><span class="who">環境</span><p>見第 01 章。</p></div>
+  </div>
+</section>
+
+<!-- ===================================================== 04 -->
+<section class="chapter" id="model">
+  <div class="chapter-head"><span class="num">04</span><h2>模型怎麼執行</h2><span class="sub">.tflite 檔、LiteRT Micro、W8A8 的整數算法</span></div>
+
+  <h3>模型檔本身就是一張運算清單</h3>
+  <p><code>.tflite</code> 裡有兩樣東西：tensor 清單（形狀、INT8 量化參數、權重）和<strong>照執行順序排好的 489 個運算</strong>。每個運算記錄自己的輸入、輸出是哪幾個 tensor。前一個運算的輸出就是下一個的輸入，串接靠這些編號，不需要我們自己寫。</p>
+  <div class="codewrap"><pre><code>[0–9]     Patch embedding：TRANSPOSE → CONV_2D(16×16) → … → 加 CLS token → 加位置編碼 → [197, 192]
+[10–477]  Transformer block × 12（每個 39 個運算）
+            LayerNorm(9) → FC(QKV) → 拆 Q/K/V → BMM(Q·Kᵀ) → MUL → SOFTMAX → BMM(×V) → 合併 → FC → ADD
+            LayerNorm(9) → FC(192→768) → GELU → FC(768→192) → ADD
+[478–488] LayerNorm(9) → STRIDED_SLICE（取 CLS）→ FC → [1, 1000]</code></pre></div>
+  <p>LayerNorm 在 INT8 模型裡被拆成 9 個整數運算：MEAN → SUB → MUL → MEAN → ADD(ε) → RSQRT → MUL → MUL(γ) → ADD(β)。所以 MUL、ADD、SUB 出現的次數很多（87、75、25 次）。</p>
+
+  <h3>一次執行的流程（<code>main.cc</code>）</h3>
+  <div class="flow">
+    <div class="step"><div class="dot">1</div><div><h4><code>GetModel(g_model)</code></h4><p>解析嵌入在執行檔裡的模型（<code>data.S</code> 的 <code>g_model</code>）。</p></div></div>
+    <div class="step"><div class="dot">2</div><div><h4><code>RegisterDeitOps()</code></h4><p>運算種類 → kernel 函式（<code>op_resolver.h</code>）。</p></div></div>
+    <div class="step"><div class="dot">3</div><div><h4><code>AllocateTensors()</code>（初始化，只做一次）</h4><p>規劃 8 MiB arena：生命週期不重疊的 tensor 共用空間，實際只用約 1.1～1.6 MB。然後呼叫每個運算的 Prepare：檢查形狀、取得 requant 參數（從離線參數表讀）、建查表。</p></div></div>
+    <div class="step"><div class="dot">4</div><div><h4><code>Invoke()</code>（推論）</h4><p><code>for i in 0..488: kernel[i].Eval(輸入, 輸出)</code>。前後讀 <code>instret</code>，相減就是 <code>invoke_insts</code>。</p></div></div>
+    <div class="step"><div class="dot">5</div><div><h4>比對</h4><p>1000 個輸出逐個與 golden 比較，印 RESULT，回傳 0（PASS）或 1。Spike 用這個結束碼決定成功或失敗。</p></div></div>
+  </div>
+
+  <h3>W8A8 的整數算法</h3>
+  <p>每個 INT8 數字 <code>q</code> 代表實數 <code>scale × (q − zp)</code>。以 FC 為例，一個輸出要做：</p>
+  <div class="codewrap"><pre><code>acc = bias[n] + Σ_k (x[k] − zp_x) · w[n][k]          <span class="c">int8 × int8，累加在 int32</span>
+y   = clamp( MulByQuantMult(acc, M, shift) + zp_y, −128, 127 )   <span class="c">requant：換回 int8</span></code></pre></div>
+  <ul>
+    <li><strong>累加為什麼是 int32</strong>：127 × 127 = 16,129 就已經超過 int8；FC 一個輸出最多加 768 個乘積，最大到 128 × 128 × 768 ≈ 1,260 萬，至少要 25 位元。所有 INT8 硬體（TPU、Tensor Core、ARM 點積指令）都是 8 位元乘、32 位元累加。</li>
+    <li><strong>requant</strong>：實數比例 <code>s_x·s_w / s_y</code> 事先換成整數 <code>M</code>（31 位元）與 <code>shift</code>，<code>MulByQuantMult</code> = 乘 M、四捨五入地除以 2³¹、再四捨五入地右移。全程整數。</li>
+    <li><strong>處理器</strong>：W8A8 是資料格式，不是處理器。RV64IMC 沒有浮點（F/D）也沒有向量（V），一個 INT8 用 <code>lb</code> 載入後佔掉整個 64 位元暫存器。這正是 X1 要解決的浪費。</li>
+  </ul>
+</section>
+
+<!-- ===================================================== 05 -->
+<section class="chapter" id="b0">
+  <div class="chapter-head"><span class="num">05</span><h2><span class="v b0">B0</span> 基準</h2><span class="sub">讓完整模型在 bare-metal RV64IMC 上正確地跑起來</span></div>
+
+  <p>B0 的定義是「LiteRT Micro 原本的 reference kernel」。kernel 的寫法不動，但要先解決四個問題：在沒有作業系統的環境跑起來、補上缺的運算、讓結果與電腦版逐位元相同、初始化不能用浮點。</p>
+
+  <h3>1. 移植到 bare-metal</h3>
+  <p>Spike 直接執行 ELF，不用 pk、也不用作業系統。需要自己提供：開機程式（<code>crt0.S</code>）、記憶體配置（<code>link_tflm.ld</code>）、輸出（<code>newlib_stubs.c</code> 透過 HTIF 的 <code>tohost</code> 讓 Spike 幫忙印字）、計時（<code>platform.cc</code> 讀 <code>instret</code>）。模型、圖片、答案用 <code>data.S</code> 嵌進執行檔。</p>
+  <p>Spike 只開 <code>--isa=rv64imc_zicsr_zicntr</code>：程式裡只要出現任何浮點或向量指令，就會觸發非法指令例外。這保證程式真的只用 RV64IMC。</p>
+
+  <h3>2. 補上 GELU</h3>
+  <p>LiteRT Micro 沒有 GELU kernel，而 DeiT 每個 MLP 都用到。<code>kernels/gelu_int8.cc</code> 照電腦版 TFLite 的做法：256 種輸入各算一次存成查表，推論時直接查。</p>
+
+  <h3>3. 與電腦版 LiteRT 逐位元相同</h3>
+  <p>一開始 RISC-V 的輸出和 Python 差 1。用 <code>make dump</code>（印每個運算輸出的檢查碼）配合 <code>scripts/dump_ref_tensors.py</code>（Python 端同樣的檢查碼），找出第一個不一致的運算，結果有兩處：</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>問題</th><th>原因</th><th>修正（標 <code>[期中project 修改]</code>）</th></tr></thead>
+    <tbody>
+      <tr><td>per-channel FC 差 1</td><td>電腦版用「一次四捨五入」的 requant，LiteRT Micro 預設用「兩次四捨五入」</td><td><code>reference/integer_ops/fully_connected.h</code> 改成一次四捨五入</td></tr>
+      <tr><td>BATCH_MATMUL 偶爾差 1（第 5 張圖才出現）</td><td>電腦版把兩個 scale 用 float 相乘再換算 M，LiteRT Micro 用 double，有時 M 會差 1</td><td><code>kernel_util.cc</code> 改成 float 相乘</td></tr>
+    </tbody>
+  </table></div>
+  <p>第二個問題用單張圖驗證時沒有出現，所以後來寫了 <code>verify_images.sh</code>，每個版本都用 15 張圖驗證。</p>
+
+  <h3>4. 整個程式不用浮點：離線參數表</h3>
+  <p>推論本來就是純整數，但 LiteRT Micro 在<strong>初始化</strong>時會用 float / double 把 scale 換算成 M、shift，GELU 也要算 erfc。RV64IMC 沒有浮點硬體，這些都變成軟體浮點函式呼叫，原本共 409,074 次。</p>
+  <p>這些參數只跟模型有關、跟輸入圖片無關，所以可以事先算好：</p>
+  <div class="codewrap"><pre><code>電腦端（容器的 g++）                                  RISC-V 端（Spike）
+同一份 LiteRT Micro 原始碼                            同一份 LiteRT Micro 原始碼
+TFLM_OFFLINE_PARAMS=1（記錄模式）                     TFLM_OFFLINE_PARAMS=2（重播模式，預設）
+  AllocateTensors()                                     AllocateTensors()
+  Prepare 照原本方式用浮點計算 ──► offline_params.bin ──► Prepare 直接讀表，不做浮點
+                                   （data.S 嵌入執行檔）</code></pre></div>
+  <ul>
+    <li>每筆參數以「運算編號 + 欄位編號」當鍵（<code>tflm/…/micro/offline_params.{h,cc}</code>），共 464 筆、186,780 bytes。</li>
+    <li>用同一份 C++ 程式碼記錄，而不是用 Python 重寫公式，避免兩邊公式不一致。</li>
+    <li>修改了 13 個 LiteRT Micro 檔案，讓 Prepare 在記錄模式下存、在重播模式下讀。</li>
+  </ul>
+  <p>用三種互相獨立的方法證明沒有浮點：</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>方法</th><th>指令</th><th>結果</th></tr></thead>
+    <tbody>
+      <tr><td>目標端照原本方式（軟體浮點）重算一次，逐筆與離線表比對</td><td><code>make audit</code></td><td>464 筆，0 筆不一致</td></tr>
+      <tr><td><code>fp_counter.c</code> 攔截所有軟體浮點函式，從開機計數到結束</td><td><code>make run</code></td><td><code>fp_calls_total=0</code></td></tr>
+      <tr><td>Spike PC 直方圖中，浮點函式被執行的指令數（<code>check_nofp.py</code>）</td><td><code>make analysis</code></td><td>0（舊做法會抓到 2,459 萬條）</td></tr>
+    </tbody>
+  </table></div>
+  <p><code>make OFFLINE=0</code> 可以編出原本的做法（<code>build/deit_float.elf</code>）當對照。詳細說明在 <code>docs/無浮點初始化說明.md</code>。</p>
+
+  <h3>B0 的量測結果</h3>
+  <div class="kv">
+    <div><div class="k">推論指令數</div><div class="val">126.2 <small>億</small></div></div>
+    <div><div class="k">每個 MAC</div><div class="val">10.06 <small>條指令</small></div></div>
+    <div><div class="k">load / MAC</div><div class="val">2.49</div></div>
+    <div><div class="k">平均每次 load</div><div class="val">2.11 <small>bytes</small></div></div>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>運算</th><th class="num">次數</th><th class="num">佔比</th></tr></thead>
+    <tbody>
+      <tr><td>FULLY_CONNECTED</td><td class="num">49</td><td class="num">67.3%</td></tr>
+      <tr><td>BATCH_MATMUL</td><td class="num">24</td><td class="num">16.8%</td></tr>
+      <tr><td>SOFTMAX</td><td class="num">12</td><td class="num">4.9%</td></tr>
+      <tr><td>CONV_2D</td><td class="num">1</td><td class="num">4.1%</td></tr>
+      <tr><td>MEAN、MUL、ADD、SUB（LayerNorm、residual）</td><td class="num">237</td><td class="num">6.5%</td></tr>
+    </tbody>
+  </table></div>
+  <p>最熱的迴圈是 FC 的內層，佔全部推論的 66.3%，每個 MAC 要 8 條指令：</p>
+  <div class="codewrap"><div class="label">B0 · FullyConnectedEval 內層（results/workload_b0.md 第 6 節）</div><pre><code>lb     s6,0(a5)       <span class="c"># 讀 1 個輸入（1 byte）</span>
+lb     a4,0(a1)       <span class="c"># 讀 1 個權重（1 byte）</span>
+addi   a5,a5,1        <span class="c"># 指標 +1</span>
+addw   s6,s6,a7       <span class="c"># 加 zero-point（每個 MAC 都做一次）</span>
+mulw   a4,a4,s6       <span class="c"># 乘</span>
+addi   a1,a1,1        <span class="c"># 指標 +1</span>
+addw   a0,a0,a4       <span class="c"># 累加</span>
+bne    a5,t1,…        <span class="c"># 迴圈判斷</span></code></pre></div>
+  <p>從這裡看出四個瓶頸，後面三個版本就是照這個順序解決：</p>
+  <ol class="steps-text">
+    <li><strong>迴圈開銷</strong>：真正在算的只有 <code>mulw</code> 和一個 <code>addw</code>，其餘是指標、zero-point、迴圈判斷 → <span class="v b1">B1</span></li>
+    <li><strong>一次只處理 1 byte</strong>：每個 MAC 2.5 條 load，每次只讀約 1 byte，64 位元暫存器只用到 8 位元 → <span class="v x1">X1</span></li>
+    <li><strong>純量乘加</strong>：FC + BMM 兩個內層迴圈佔 81.9% → <span class="v x1">X1</span></li>
+    <li><strong>requant</strong>：ADD 每個元素 117 條、MUL 59 條，大部分是 requant → <span class="v b1">B1</span> 先減、<span class="v x2">X2</span> 再用指令取代</li>
+  </ol>
+</section>
+
+<!-- ===================================================== 06 -->
+<section class="chapter" id="b1">
+  <div class="chapter-head"><span class="num">06</span><h2><span class="v b1">B1</span> 軟體優化</h2><span class="sub">只用 RV64IMC 原有指令，2.89×</span></div>
+
+  <p>B1 先把軟體能做的都做完，這樣 X1、X2 的加速才是指令本身的貢獻，不是把爛程式改好的功勞。所有 B1 kernel 放在 <code>runtime/kernels/*_b1.cc</code>，用「註冊時換掉 Eval」的方式取代原本的 kernel：Init、Prepare 沿用 LiteRT Micro 的（所以離線參數表照樣能用），只換推論的部分。不符合條件的情況（DeiT 用不到的形狀）交回原本的 kernel。</p>
+
+  <div class="tablewrap"><table>
+    <thead><tr><th>運算</th><th class="num">B0</th><th class="num">B1</th><th class="num">加速</th><th>主要手法</th></tr></thead>
+    <tbody>
+      <tr><td>FULLY_CONNECTED</td><td class="num">8,490,321,792</td><td class="num">3,225,669,711</td><td class="num">2.63×</td><td>zero-point 折疊、2×4 分塊、展開</td></tr>
+      <tr><td>BATCH_MATMUL</td><td class="num">2,118,410,677</td><td class="num">630,737,605</td><td class="num">3.36×</td><td>兩邊 zero-point 折疊、共用 GEMM</td></tr>
+      <tr><td>SOFTMAX</td><td class="num">619,474,754</td><td class="num">75,093,356</td><td class="num">8.25×</td><td>exp 查表</td></tr>
+      <tr><td>CONV_2D</td><td class="num">521,716,814</td><td class="num">88,915,787</td><td class="num">5.87×</td><td>im2col + GEMM</td></tr>
+      <tr><td>MEAN</td><td class="num">254,058,813</td><td class="num">7,951,885</td><td class="num">31.95×</td><td>沿最後一維直接加總</td></tr>
+      <tr><td>MUL</td><td class="num">250,154,284</td><td class="num">169,718,702</td><td class="num">1.47×</td><td>省掉多維索引、內嵌 requant</td></tr>
+      <tr><td>ADD</td><td class="num">221,759,123</td><td class="num">79,991,585</td><td class="num">2.77×</td><td>輸入 requant 查表</td></tr>
+      <tr><td>SUB</td><td class="num">99,506,779</td><td class="num">39,840,456</td><td class="num">2.50×</td><td>同 ADD</td></tr>
+      <tr><td><strong>合計</strong></td><td class="num"><strong>12,617,764,559</strong></td><td class="num"><strong>4,360,280,610</strong></td><td class="num"><strong>2.89×</strong></td><td></td></tr>
+    </tbody>
+  </table></div>
+  <p class="caption">各運算數字來自 <code>results/compare_all.md</code>（make profile）；合計是 <code>make run</code> 的 invoke_insts。</p>
+
+  <h3>手法 1：zero-point 移出內層迴圈</h3>
+  <p>B0 每個 MAC 都做一次 <code>x[k] − zp</code>。展開後，zero-point 那一項只跟權重有關，可以在初始化時算好：</p>
+  <div class="codewrap"><pre><code>Σ_k (x[k] − zp)·w[n][k] + bias[n]
+  = Σ_k x[k]·w[n][k]  +  ( bias[n] − zp·Σ_k w[n][k] )
+                          └──── bias_eff[n]，初始化時算一次 ────┘</code></pre></div>
+  <p>BMM 的兩邊都是 activation（都有 zero-point），所以展開成四項：主要的 Σa·b、減掉「列和 × zb」、減掉「行和 × za」、加上常數 K·za·zb。列和、行和每個 head 算一次，成本很小（<code>batch_matmul_b1.cc</code>）。</p>
+
+  <h3>手法 2：2×4 暫存器分塊 + 展開（<code>gemm_b1.h</code>）</h3>
+  <p>一次算 2 個 token × 4 個輸出通道 = 8 個累加器。每個 k 讀 2 個輸入、4 個權重共 6 個 byte，做 8 個 MAC：讀進來的輸入給 4 個通道用、權重給 2 個 token 用，load / MAC 從 2 降到 0.75。內層再展開 4 次，用「指標 + 固定位移」（<code>lb rd, 1(ptr)</code>、<code>lb rd, 2(ptr)</code>…）讀，每 4 個 k 才遞增一次指標。</p>
+  <div class="note"><p><strong><code>#pragma GCC optimize("no-schedule-insns")</code></strong>：GCC 的「暫存器配置前指令排程」會把很多 load 提前，8 個累加器 + 6 個指標 + 資料暫存器不夠用，溢出到 stack，每圈多出約 20 條 <code>ld</code>/<code>sd</code>。關掉後 FC 從 3.95G 降到 3.25G 條指令。只影響使用 GEMM 的那幾個檔案。</p></div>
+
+  <h3>手法 3：im2col（<code>conv_b1.cc</code>）</h3>
+  <p>B0 的卷積最內層只轉 3 圈（輸入通道數），每轉 3 圈就要重算位置、檢查邊界，每個 MAC 約 18 條指令。im2col 把每個 16×16×3 的輸入區塊攤平成一列（768 byte，由 16 段 48 byte 的連續資料組成，直接 memcpy），196 個區塊組成 196×768 的矩陣；權重 [192][16][16][3] 本來就是 [192][768]。卷積就變成矩陣乘法，交給同一個 GEMM。</p>
+
+  <h3>手法 4：查表取代計算</h3>
+  <ul>
+    <li><strong>SOFTMAX</strong>（<code>softmax_b1.cc</code>）：B0 每個元素算兩次定點 exp（約 89 條指令一次），每個輸出約 443 條。輸入是 INT8，「輸入 − 列最大值」只有 256 種，初始化時用 B0 同一個整數函式算好兩張表。查表的結果與 B0 計算的結果完全相同。</li>
+    <li><strong>ADD / SUB</strong>（<code>elementwise_b1.cc</code>）：B0 對兩個輸入各做一次 requant（換到共同尺度）再相加，再做一次輸出 requant。輸入只有 256 種值，所以兩個輸入的 requant 各做成 256 格的表，每個元素只剩一次輸出 requant。</li>
+  </ul>
+
+  <h3>手法 5：省掉通用的多維索引</h3>
+  <p>B0 的 ADD / SUB / MUL 用通用的 4D/6D broadcast 迴圈，每個元素都要算多維索引。DeiT 只出現四種形狀（兩邊相同、純量、每列一個值、每行一個值），所以把輸出看成 R 列 × C 行，每個輸入用「列步長、行步長」走訪。MEAN 只沿最後一維平均，直接逐列加總，從每個輸出約 25,800 條降到約 800 條。</p>
+
+  <h3>手法 6：requant 內嵌（<code>requant_b1.h</code>）</h3>
+  <p>LiteRT Micro 的 <code>MultiplyByQuantizedMultiplier</code> 寫在 .cc 裡、標記不內嵌，每個元素都多一次函式呼叫。用同一組 inline 函式重寫，結果相同，編譯器可以把它放進迴圈裡。</p>
+
+  <h3>B0 與 B1 的內層迴圈</h3>
+  <div class="loops">
+    <div><div class="h"><span class="v b0">B0</span> 8 條 / 1 MAC</div><pre><code>lb    s6,0(a5)
+lb    a4,0(a1)
+addi  a5,a5,1
+addw  s6,s6,a7
+mulw  a4,a4,s6
+addi  a1,a1,1
+addw  a0,a0,a4
+bne   a5,t1,…</code></pre></div>
+    <div><div class="h"><span class="v b1">B1</span> 95 條 / 32 MAC ≈ 2.97 條 / MAC</div><pre><code>lb    s10,0(t0)    <span class="c"># 每圈 24 次 lb</span>
+lb    s2,0(a0)
+…
+mulw  s3,s10,s2    <span class="c"># 32 次 mulw</span>
+addw  s3,s3,a7     <span class="c"># 32 次 addw</span>
+…
+addi  t0,t0,4      <span class="c"># 6 個指標各 +4</span>
+…
+bne   …            <span class="c"># 1 次迴圈判斷</span></code></pre></div>
+  </div>
+  <p>B1 的迴圈只剩「讀資料、乘、加」，幾乎沒有額外開銷。但每個 MAC 仍要約 3 條指令（<code>lb</code>、<code>mulw</code>、<code>addw</code>），而且 load 每次只讀 1 byte。軟體能做的到這裡為止，要再快就需要新指令。B1 之後 FC 佔 74.0%、BMM 佔 14.5%，合計 88.5% 都是 INT8 內積。</p>
+</section>
+
+<!-- ===================================================== 07 -->
+<section class="chapter" id="x1">
+  <div class="chapter-head"><span class="num">07</span><h2><span class="v x1">X1</span> packed INT8 MAC：<code>qmac8</code></h2><span class="sub">一次讀 8 個 byte、做 8 個乘加，12.66×</span></div>
+
+  <h3>為什麼是這條指令</h3>
+  <p>B1 的瓶頸是「一次只處理 1 個 INT8」。RV64 的暫存器有 64 位元，一次 <code>ld</code> 就能裝 8 個 INT8，所以設計一條指令把兩個暫存器裡各 8 個 byte 兩兩相乘再加進累加器。</p>
+
+  <h3>指令定義</h3>
+  <p>使用 RISC-V 保留給自訂指令的 <strong>custom-0 opcode（0001011）</strong>，R-type 格式（兩個來源暫存器、一個目的暫存器）：</p>
+  <div class="encwrap"><div class="enc">
+    <div class="bits">31–25</div><div class="bits">24–20</div><div class="bits">19–15</div><div class="bits">14–12</div><div class="bits">11–7</div><div class="bits">6–0</div>
+    <div>funct7</div><div>rs2</div><div>rs1</div><div>funct3</div><div>rd</div><div class="op">0001011</div>
+  </div></div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>指令</th><th>funct7 / funct3</th><th>語意</th></tr></thead>
+    <tbody>
+      <tr><td><code>qmac8 rd, rs1, rs2</code></td><td>0000000 / 000</td><td><code>rd ← rd + Σ_{i=0..7} sext8(rs1[i]) × sext8(rs2[i])</code>　<strong>採用</strong></td></tr>
+      <tr><td><code>qmac4 rd, rs1, rs2</code></td><td>0000001 / 000</td><td>同上，但只用低 4 個 byte（設計比較）</td></tr>
+      <tr><td><code>qdot8 rd, rs1, rs2</code></td><td>0000010 / 000</td><td><code>rd ← Σ …</code>，不累加（設計比較）</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li><code>rs1[i]</code> 是暫存器的第 i 個 byte（i = 0 是最低位元組，與 little-endian 的 <code>ld</code> 對應），當成有號 8 位元。</li>
+    <li>累加在 64 位元內進行。最長的內積 K = 768，|Σ| ≤ 1.26×10⁷，不會溢位，結果與 int32 累加完全相同。</li>
+  </ul>
+
+  <h3>Spike 怎麼加指令</h3>
+  <p>Spike 有一套擴充機制：寫一個繼承 <code>extension_t</code> 的類別，列出每條指令的 (match, mask, 執行函式)，用 <code>REGISTER_EXTENSION</code> 註冊，編成共享函式庫。執行時：</p>
+  <div class="codewrap"><pre><code>spike --extlib=/work/spike/build/libcustomext.so --isa=rv64imc_zicsr_zicntr_xqmac 程式.elf</code></pre></div>
+  <ul>
+    <li>ISA 字串的 <code>_xqmac</code>：Spike 看到 <code>x</code> 開頭的名稱，會去找名為 <code>qmac</code> 的擴充（所以註冊名稱是 <code>qmac</code>，不是 <code>xqmac</code>，一開始在這裡踩到）。沒有加 <code>_xqmac</code> 時，這些編碼仍是非法指令，B0 / B1 完全不受影響。</li>
+    <li><code>xqmac.cc</code> 的執行函式：讀 rs1、rs2、rd，逐 byte 相乘相加，寫回 rd。另有 <code>spike -l</code> 用的反組譯名稱，trace 裡會看到 <code>qmac8 a1, a5, a4</code>。</li>
+  </ul>
+  <div class="warn"><p><strong>踩到的問題：<code>customext.mk.in</code></strong></p><p>Spike 原本的設定會把整個 Spike 核心的靜態函式庫一起連進 <code>libcustomext.so</code>。用 <code>--extlib</code> 載入時，同一個裝置被註冊兩次，Spike 直接中止（<code>Plugin "imsic_mmio" already registered</code>）。改成不連這些函式庫，符號在載入時向 spike 主程式解析；範例檔 <code>dummy_rocc.cc</code> 需要主程式沒有的 <code>rocc_t</code>，所以移出。</p></div>
+
+  <h3>程式怎麼用新指令</h3>
+  <p>組譯器不認得 <code>qmac8</code>，用 <code>.insn</code> 直接寫編碼。GCC 仍然會替我們分配暫存器：</p>
+  <div class="codewrap"><div class="label">gemm_x1.h</div><pre><code><span class="c">// acc += dot8(a, b)；".insn r opcode, funct3, funct7, rd, rs1, rs2"</span>
+#define X1_MAC(acc, a, b) \
+  __asm__(".insn r 0x0b, 0, 0, %0, %1, %2" : "+r"(acc) : "r"(a), "r"(b))</code></pre></div>
+  <p><code>"+r"(acc)</code> 表示 acc 同時是輸入和輸出（累加器），<code>"r"(a)</code> 是一般輸入。<code>gemm_x1.h</code> 的迴圈結構和 B1 一樣是 2×4 分塊，只是每 8 個 k 才讀一次：</p>
+  <div class="codewrap"><pre><code>const chunk_t x0 = Load(p0), x1 = Load(p1);                     <span class="c">// 2 列輸入，各 8 byte</span>
+const chunk_t y0 = Load(q0), y1 = Load(q1), y2 = Load(q2), y3 = Load(q3);  <span class="c">// 4 列權重</span>
+X1_MAC(c00, x0, y0); X1_MAC(c01, x0, y1); X1_MAC(c02, x0, y2); X1_MAC(c03, x0, y3);
+X1_MAC(c10, x1, y0); X1_MAC(c11, x1, y1); X1_MAC(c12, x1, y2); X1_MAC(c13, x1, y3);</code></pre></div>
+  <p>FC、BMM、CONV 都呼叫 <code>b1::GemmInt8</code>，X1 只改這個函式的內部（<code>gemm_b1.h</code> 檔尾的分派），三個 kernel 不用動。B1 編譯時不定義 <code>DEIT_X1</code>，產生的程式碼與加入 X1 之前一模一樣（指令數驗證過）。</p>
+
+  <h3>對齊問題：<code>ld</code> 必須 8-byte 對齊</h3>
+  <p>RV64IMC 沒有 Zicclsm 擴充，未對齊的 <code>ld</code> 會觸發例外。第一次跑 X1 時，84 次 GEMM 呼叫全部因為不對齊走回 B1，只快了 7%。查下去有兩個原因：</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>問題</th><th>修正</th></tr></thead>
+    <tbody>
+      <tr><td>FC 權重只有 4-byte 對齊：TFLite schema 規定權重要 16-byte 對齊，但 Python 的 flatbuffers 重新打包時不理會</td><td>修正 <code>inline_tflite_buffers.py</code>，重新產生的模型權重全部 16-byte 對齊。權重內容與運算圖完全相同（電腦版推論結果逐位元相同、離線參數表逐 byte 相同）。B0 / B1 因此多了 3,384 條指令，全部在 SLICE</td></tr>
+      <tr><td>P·V 的 K = 197 不是 8 的倍數，每一列的起點也不對齊</td><td>X1 版本把 P 與轉置後的 V 複製到 K = 200 的暫存區（尾端補 0，乘積是 0 不影響結果）；列和、行和仍用原本的 197 個值算</td></tr>
+    </tbody>
+  </table></div>
+  <p>修正後走回 B1 的次數是 0（<code>main.cc</code> 會印出來），模型 100% 的 MAC 都由 <code>qmac8</code> 完成（多出的 0.11% 是補的 0）。</p>
+
+  <h3>驗證</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>測試</th><th>指令</th><th>結果</th></tr></thead>
+    <tbody>
+      <tr><td>邊界值：−128×−128、−128×127、−1×−1、0、每個 byte 位置、累加器為負 / 很大 / 溢位繞回、qmac4 忽略高 4 byte</td><td><code>make test-xqmac</code></td><td>PASS</td></tr>
+      <tr><td>10,000 組隨機運算元 × 3 條指令，與 C 參考模型比對</td><td>同上</td><td>PASS</td></tr>
+      <tr><td>K = 768 長內積（含全部 −128 的最壞情況）</td><td>同上</td><td>PASS</td></tr>
+      <tr><td>沒開 <code>_xqmac</code> → 非法指令（mcause = 2）</td><td>同上</td><td>PASS</td></tr>
+      <tr><td>完整模型 15 張圖逐位元比對</td><td><code>VARIANT=x1 bash scripts/verify_images.sh</code></td><td>15 / 15</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>結果</h3>
+  <div class="loops">
+    <div><div class="h"><span class="v b1">B1</span> 每個 MAC ≈ 3 條</div><pre><code>lb    …   <span class="c"># 6 次 / 8 MAC</span>
+mulw  …   <span class="c"># 8 次</span>
+addw  …   <span class="c"># 8 次</span></code></pre></div>
+    <div><div class="h"><span class="v x1">X1</span> 35 條 / 128 MAC ≈ 0.27 條</div><pre><code>ld     s0,0(t6)      <span class="c"># 12 次 ld</span>
+ld     s11,0(a3)
+…
+<span class="hl">qmac8  t5,s0,s11</span>     <span class="c"># 16 次 qmac8</span>
+<span class="hl">qmac8  t4,s0,s9</span>
+…
+addi   t6,t6,16      <span class="c"># 6 個指標各 +16</span>
+bne    t6,s8,…</code></pre></div>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>運算</th><th class="num">B1</th><th class="num">X1</th><th class="num">加速</th></tr></thead>
+    <tbody>
+      <tr><td>FULLY_CONNECTED</td><td class="num">3,225,669,711</td><td class="num">389,479,923</td><td class="num">8.28×</td></tr>
+      <tr><td>BATCH_MATMUL</td><td class="num">630,737,605</td><td class="num">181,796,281</td><td class="num">3.47×</td></tr>
+      <tr><td>CONV_2D</td><td class="num">88,915,787</td><td class="num">10,122,712</td><td class="num">8.78×</td></tr>
+      <tr><td><strong>整個推論</strong></td><td class="num"><strong>4,360,280,610</strong></td><td class="num"><strong>996,356,423</strong></td><td class="num"><strong>4.38×</strong></td></tr>
+    </tbody>
+  </table></div>
+  <p>BMM 只快 3.47 倍：除了內積，它還要轉置 V、算列和行和、補 0，這些都不能用 <code>qmac8</code>。</p>
+
+  <h3>設計比較</h3>
+  <p>同一個 kernel，只換指令（<code>make VARIANT=x1 X1_INSN=qmac4</code> / <code>qdot8</code>）：</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>指令</th><th>特性</th><th class="num">推論指令數</th><th class="num">相對 qmac8</th></tr></thead>
+    <tbody>
+      <tr><td><strong>qmac8</strong></td><td>8 lanes + 累加；暫存器檔要 3 個讀取埠（rd 也是來源）</td><td class="num">996,356,423</td><td class="num">—</td></tr>
+      <tr><td>qdot8</td><td>8 lanes 不累加，只要 2 個讀取埠；每條後面多一條 <code>add</code></td><td class="num">1,160,688,832</td><td class="num">慢 16.5%</td></tr>
+      <tr><td>qmac4</td><td>4 lanes（<code>lw</code> 讀 4 byte）；乘法器陣列減半</td><td class="num">1,326,224,668</td><td class="num">慢 33.1%</td></tr>
+    </tbody>
+  </table></div>
+  <p>8 lanes 剛好用滿 64 位元暫存器和一條 <code>ld</code>，是 RV64 上最自然的寬度。累加版省掉每條指令後面的 <code>add</code>（內層迴圈 35 條 vs 51 條），代價是第 3 個讀取埠，面積留到期末 PPA 評估。詳見 <code>docs/X1_自訂指令設計.md</code>。</p>
+</section>
+
+<!-- ===================================================== 08 -->
+<section class="chapter" id="x2">
+  <div class="chapter-head"><span class="num">08</span><h2><span class="v x2">X2</span> requant 指令：<code>rqd</code> / <code>rqs</code></h2><span class="sub">int32 → int8 一條指令做完，19.26×</span></div>
+
+  <h3>為什麼是這條指令</h3>
+  <p>X1 之後內積已經很短，各運算的比例變了（Amdahl's law）：</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>運算</th><th class="num">X1 佔比</th><th class="num">指令 / 輸出元素</th><th>主要成本</th></tr></thead>
+    <tbody>
+      <tr><td>FULLY_CONNECTED</td><td class="num">39.1%</td><td class="num">95.3</td><td>內積約 70 條，其餘約 25 條是 requant 與寫回</td></tr>
+      <tr><td>BATCH_MATMUL</td><td class="num">18.2%</td><td class="num">98.2</td><td>內積 + 轉置 + requant</td></tr>
+      <tr><td>MUL</td><td class="num">17.0%</td><td class="num">40.1</td><td>每個元素 1 個乘法，其餘幾乎都是 requant</td></tr>
+      <tr><td>ADD + SUB</td><td class="num">12.0%</td><td class="num">≈ 42</td><td>輸出 requant</td></tr>
+    </tbody>
+  </table></div>
+  <p>requant 在 RV64IMC 上要做：64 位元乘法 → 加捨入常數 → 取高位 → 再一次四捨五入的右移（遮罩、比較）→ 加 zero-point → 兩次比較飽和，約 15～25 條指令，還有分支。</p>
+
+  <h3>指令定義</h3>
+  <p>同樣用 custom-0，<strong>funct3 = 001</strong>（X1 用 000，兩組指令共用 opcode）：</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>指令</th><th>funct7</th><th>語意</th><th>用在</th></tr></thead>
+    <tbody>
+      <tr><td><code>rqd rd, rs1, rs2</code></td><td>0000000</td><td>兩次四捨五入 + zp + 飽和到 [−128, 127]</td><td>BMM、CONV、MUL、ADD/SUB、MEAN</td></tr>
+      <tr><td><code>rqs rd, rs1, rs2</code></td><td>0000001</td><td>一次四捨五入 + zp + 飽和</td><td>per-channel FC</td></tr>
+      <tr><td><code>rqdm</code> / <code>rqsm</code></td><td>0000010 / 0000011</td><td>只做乘 + 捨入 + 位移，回傳 int32</td><td>設計比較</td></tr>
+    </tbody>
+  </table></div>
+  <div class="codewrap"><pre><code>rs1：int32 累加值
+rs2：打包的參數   bits[31:0]  = M（int32）
+                  bits[39:32] = shift（int8）
+                  bits[47:40] = zp（int8）
+rd ：int8 結果（符號延伸到 64 位元）</code></pre></div>
+  <h4>三個設計決定</h4>
+  <ul>
+    <li><strong>參數打包</strong>：R-type 只有兩個來源暫存器，M + shift + zp 共 48 位元剛好放進一個暫存器。per-tensor 的運算在迴圈外打包一次；per-channel 的 FC / CONV 在初始化時把每個通道打包成 <code>uint64_t</code> 陣列，迴圈內一次 <code>ld</code> 拿到全部參數。</li>
+    <li><strong>飽和範圍寫死</strong>：DeiT 沒有 fused activation（ReLU 之類），每層的輸出範圍都是完整的 int8，寫死就不需要第三個運算元。不符合時 kernel 保留軟體 requant（<code>x2::Fits</code> 檢查）。</li>
+    <li><strong>兩種捨入各一條</strong>：電腦版 LiteRT 的 per-channel FC 用一次捨入，其他運算用兩次捨入，兩者會差 1。只做一種就無法逐位元相同。</li>
+  </ul>
+
+  <h3>實作與 kernel 修改</h3>
+  <ul>
+    <li><code>spike/customext/xrqnt.cc</code>：照 LiteRT Micro 的 <code>fixedpoint.h</code>（<code>SaturatingRoundingDoublingHighMul</code>、<code>RoundingDivideByPOT</code>）與 <code>fully_connected.h</code> 寫，和 <code>xqmac.cc</code> 一起編進 <code>libcustomext.so</code>，ISA 字串加 <code>_xrqnt</code>。</li>
+    <li><code>runtime/kernels/requant_x2.h</code>：<code>Pack</code>、<code>RqDouble</code>、<code>RqSingle</code>、<code>Fits</code>。</li>
+    <li>B1 的五個 kernel 檔各加一段 <code>#if defined(DEIT_X2)</code>：requant 換成一條指令。B1、X1 編譯時沒有這些程式碼，指令數驗證過完全不變。</li>
+  </ul>
+  <div class="codewrap"><div class="label">fully_connected_b1.cc（X2 部分）</div><pre><code>b1::GemmInt8(x, w, batches, n_out, k_in, [&amp;](int i, int j, int32_t acc) {
+  y[i * n_out + j] = <span class="hl2">x2::RqSingle</span>(acc + bias_eff[j], rq[j]);   <span class="c">// rq[j]：初始化時打包好的參數</span>
+});</code></pre></div>
+
+  <h3>驗證</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>測試</th><th>指令</th><th>結果</th></tr></thead>
+    <tbody>
+      <tr><td>4,345 組邊界值：acc = 0 / ±1 / INT32_MIN / INT32_MAX、M = INT32_MIN（飽和）、剛好 .5 的捨入、左移 / 右移 31、zp = ±128、輸出飽和</td><td><code>make test-xrqnt</code></td><td>PASS</td></tr>
+      <tr><td>20,000 組隨機值 × 4 條指令</td><td>同上</td><td>PASS</td></tr>
+      <tr><td>沒開 <code>_xrqnt</code> → 非法指令</td><td>同上</td><td>PASS</td></tr>
+      <tr><td>完整模型 15 張圖逐位元比對</td><td><code>VARIANT=x2 bash scripts/verify_images.sh</code></td><td>15 / 15</td></tr>
+    </tbody>
+  </table></div>
+  <p>參考模型是 RISC-V 上跑的 C（照抄 LiteRT 的整數程式碼），指令是 Spike 裡的 C++，兩邊各自獨立實作。完整模型中 <code>rqs</code> 執行 4,085,992 次，剛好等於 FC 的輸出元素數；<code>rqd</code> 執行 8,974,143 次，剛好等於其他運算的輸出元素總和。所有 requant 都用了新指令。</p>
+
+  <h3>結果</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>運算</th><th class="num">X1</th><th class="num">X2</th><th class="num">加速</th></tr></thead>
+    <tbody>
+      <tr><td>FULLY_CONNECTED</td><td class="num">389,479,923</td><td class="num">328,215,590</td><td class="num">1.19×</td></tr>
+      <tr><td>BATCH_MATMUL</td><td class="num">181,796,281</td><td class="num">103,011,564</td><td class="num">1.76×</td></tr>
+      <tr><td>MUL</td><td class="num">169,718,702</td><td class="num">46,961,468</td><td class="num">3.61×</td></tr>
+      <tr><td>ADD</td><td class="num">79,991,585</td><td class="num">28,607,050</td><td class="num">2.80×</td></tr>
+      <tr><td>SUB</td><td class="num">39,840,456</td><td class="num">14,239,175</td><td class="num">2.80×</td></tr>
+      <tr><td><strong>整個推論</strong></td><td class="num"><strong>996,356,423</strong></td><td class="num"><strong>655,046,648</strong></td><td class="num"><strong>1.52×</strong></td></tr>
+    </tbody>
+  </table></div>
+  <div class="loops">
+    <div><div class="h"><span class="v x2">X2</span> MUL 每個元素 11 條</div><pre><code>lb     a2,0(a0)
+lb     a5,0(a1)
+addi   a3,a3,1
+subw   a2,a2,t5     <span class="c"># − zp1</span>
+subw   a5,a5,t6     <span class="c"># − zp2</span>
+mulw   a5,a5,a2
+<span class="hl2">rqd    a5,a5,a4</span>     <span class="c"># requant 一條</span>
+sb     a5,-1(a3)
+add    a0,a0,t2
+add    a1,a1,s0
+bne    a3,a6,…</code></pre></div>
+  </div>
+  <p>FC 只快 1.19 倍：FC 平均每個輸出要做 256 個 MAC，內積仍是大宗。</p>
+
+  <h3>設計比較：zp 與飽和要不要放進指令</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>版本</th><th>指令做什麼</th><th class="num">推論指令數</th><th class="num">相對</th></tr></thead>
+    <tbody>
+      <tr><td><strong>rqd / rqs</strong></td><td>乘 + 捨入 + 位移 + zp + 飽和</td><td class="num">655,046,648</td><td class="num">—</td></tr>
+      <tr><td>rqdm / rqsm（<code>X2_INSN=rqdm</code>）</td><td>只做乘 + 捨入 + 位移，zp 與飽和用軟體</td><td class="num">741,971,294</td><td class="num">慢 13.3%</td></tr>
+    </tbody>
+  </table></div>
+  <p>逐元素運算差最多（MUL 慢 45%）。加 zp 與飽和在硬體上只是一個加法器加兩個比較器，卻省下每個元素 4～5 條指令和分支，所以採用完整版。詳見 <code>docs/X2_requant指令設計.md</code>。</p>
+
+  <h3>X2 之後的瓶頸</h3>
+  <p>FC 內積迴圈（35 條 / 128 MAC）佔全部推論的 43%，SOFTMAX 佔 11.5%（還沒有用自訂指令）。期末可以評估更大的分塊、更寬的 MAC，或 softmax 專用指令。</p>
+</section>
+
+<!-- ===================================================== 09 -->
+<section class="chapter" id="tools">
+  <div class="chapter-head"><span class="num">09</span><h2>量測與分析工具</h2><span class="sub">results/ 裡每個數字是怎麼算出來的</span></div>
+
+  <h3>三種量法</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>量什麼</th><th>怎麼量</th><th>指令</th><th>輸出</th></tr></thead>
+    <tbody>
+      <tr><td>整個推論的指令數</td><td><code>Invoke()</code> 前後讀 <code>instret</code></td><td><code>make run</code></td><td>RESULT 的 <code>invoke_insts</code></td></tr>
+      <tr><td>每個運算的指令數</td><td><code>InstretProfiler</code>：LiteRT Micro 在每個運算前後呼叫它，各讀一次 <code>instret</code></td><td><code>make profile</code></td><td><code>runtime_&lt;版本&gt;_profile.md / _ops.csv</code></td></tr>
+      <tr><td>每一條指令執行幾次</td><td><code>spike -g</code> 輸出每個 PC 的執行次數（直方圖）</td><td><code>make analysis</code></td><td><code>hot_loops_&lt;版本&gt;.md</code>、<code>workload_&lt;版本&gt;.md</code></td></tr>
+    </tbody>
+  </table></div>
+
+  <details class="deep"><summary>PC 直方圖怎麼只留下「推論」的部分<span class="tag">make analysis</span></summary><div class="body">
+    <p>直方圖是整個程式（含開機、初始化、比對）的。為了只看推論，另外編一份 <code>deit_noinvoke.elf</code>：程式完全相同，只把 <code>g_do_invoke</code> 設成 0（跳過推論）。這個變數放在 <code>.data</code> 區段，兩份執行檔的程式碼位址一模一樣，所以兩份直方圖逐 PC 相減，剩下的就是只屬於推論的指令。</p>
+    <p>相減結果與 <code>instret</code> 只差 68 條（讀計數器前後的幾條指令），可以忽略。</p>
+  </div></details>
+
+  <h3>scripts/ 一覽</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>腳本</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr><td colspan="2"><strong>模型與資料（Mac 的 Python）</strong></td></tr>
+      <tr><td><code>prepare_imagenette.py</code></td><td>下載的 parquet → JPEG（校正 / 評估集）</td></tr>
+      <tr><td><code>deit_data.py</code></td><td>前處理（resize、center crop、正規化）與類別對照，其他腳本共用</td></tr>
+      <tr><td><code>quantize_deit.py</code></td><td>FP32 → 完全 INT8（見第 02 章）</td></tr>
+      <tr><td><code>inline_tflite_buffers.py</code></td><td>權重搬回 flatbuffer 內，並 16-byte 對齊</td></tr>
+      <tr><td><code>check_no_float.py</code> · <code>inspect_tflite.py</code></td><td>檢查模型沒有浮點運算 · 列出運算與資料型別</td></tr>
+      <tr><td><code>eval_tflite.py</code></td><td>top-1 / top-5 準確率</td></tr>
+      <tr><td><code>make_runtime_io.py</code></td><td>產生 RISC-V 用的 INT8 輸入與 golden（<code>--index</code> 選第幾張圖）</td></tr>
+      <tr><td colspan="2"><strong>量測與分析（容器）</strong></td></tr>
+      <tr><td><code>profile_report.py</code></td><td>把 <code>make profile</code> 的輸出整理成各運算指令數表</td></tr>
+      <tr><td><code>hot_loops.py</code></td><td>直方圖 + 反組譯 → 最熱的程式片段</td></tr>
+      <tr><td><code>workload_analysis.py</code></td><td>指令組成、記憶體指令、MAC / 指令、各運算貢獻、code size、自訂指令頻率</td></tr>
+      <tr><td><code>count_macs.py</code></td><td>由模型形狀算每個運算的 MAC 數與輸出元素數（<code>results/model_macs.txt</code>）</td></tr>
+      <tr><td><code>check_nofp.py</code></td><td>直方圖中浮點函式與浮點指令的執行次數（必須是 0）</td></tr>
+      <tr><td><code>xqmac_dis.py</code></td><td>objdump 不認得自訂指令，印成 <code>.insn 4, 0x…</code>；這個腳本換回 <code>qmac8</code>、<code>rqd</code> 等名稱，分析腳本才能統計</td></tr>
+      <tr><td><code>compare_profiles.py</code></td><td>多個版本的各運算指令數並排比較（<code>results/compare_*.md</code>）</td></tr>
+      <tr><td><code>dump_ref_tensors.py</code></td><td>除錯：Python 端每個運算輸出的檢查碼，與 <code>make dump</code> 對照找出第一個不一致的運算</td></tr>
+      <tr><td colspan="2"><strong>Shell</strong></td></tr>
+      <tr><td><code>build_spike.sh</code></td><td>編譯專案內的 Spike 與 <code>libcustomext.so</code></td></tr>
+      <tr><td><code>verify_images.sh</code></td><td>15 張圖逐一嵌入、執行、比對（<code>VARIANT=</code> 選版本，x1 / x2 自動用專案內 Spike）</td></tr>
+      <tr><td><code>setup_workstation.sh</code></td><td>沒有 root 的工作站安裝工具</td></tr>
+      <tr><td colspan="2"><strong>微基準</strong></td></tr>
+      <tr><td><code>qref.py</code> · <code>gen_fc_test.py</code> · <code>gen_ops_test.py</code> · <code>imix.py</code></td><td>Python 參考算法 · 產生測試資料與 golden · 指令組成統計</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>results/ 檔名規則</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>檔名</th><th>內容</th></tr></thead>
+    <tbody>
+      <tr><td><code>runtime_&lt;版本&gt;_profile.md</code></td><td>各運算指令數與佔比</td></tr>
+      <tr><td><code>workload_&lt;版本&gt;.md</code> · <code>hot_loops_&lt;版本&gt;.md</code></td><td>workload 分析（第 1～8 節）· 最熱的程式片段</td></tr>
+      <tr><td><code>verify_images_&lt;版本&gt;.txt</code></td><td>15 張圖驗證結果</td></tr>
+      <tr><td><code>compare_all.md</code> · <code>compare_x1_design.md</code> · <code>compare_x2_design.md</code></td><td>四版本比較 · X1、X2 設計比較</td></tr>
+      <tr><td><code>test_xqmac.txt</code> · <code>test_xrqnt.txt</code> · <code>fc_qfc_*.txt</code></td><td>指令測試 · FC 微基準</td></tr>
+      <tr><td><code>accuracy.txt</code> · <code>model_macs.txt</code></td><td>準確率 · 每個運算的 MAC 數</td></tr>
+    </tbody>
+  </table></div>
+  <p>版本名稱：<code>b0</code>、<code>b1</code>、<code>x1</code>、<code>x2</code>；設計比較的變體是 <code>x1_qmac4</code>、<code>x1_qdot8</code>、<code>x2_rqdm</code>。</p>
+</section>
+
+<!-- ===================================================== 10 -->
+<section class="chapter" id="verify">
+  <div class="chapter-head"><span class="num">10</span><h2>驗證總表</h2><span class="sub">怎麼知道結果是對的</span></div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>要證明的事</th><th>方法</th><th>結果</th></tr></thead>
+    <tbody>
+      <tr><td>完整模型算對</td><td>與電腦版 LiteRT 逐位元比對，15 張圖，四個版本都做</td><td>15 / 15 × 4 版本</td></tr>
+      <tr><td>模型沒有浮點運算</td><td><code>check_no_float.py</code> 檢查每個運算的 tensor 型別</td><td>489 個運算 PASS</td></tr>
+      <tr><td>執行時沒有浮點</td><td><code>fp_counter.c</code> 攔截計數；<code>check_nofp.py</code> 直方圖</td><td>0 次；0 條</td></tr>
+      <tr><td>離線參數正確</td><td><code>make audit</code></td><td>464 筆，0 筆不一致</td></tr>
+      <tr><td>只用 RV64IMC（B0 / B1）</td><td>Spike 只開 <code>rv64imc_zicsr_zicntr</code>，其他指令觸發例外</td><td>—</td></tr>
+      <tr><td>自訂指令語意正確</td><td>directed + random，與 C 參考模型比對</td><td>qmac：10,000 隨機；rq：4,345 邊界 + 20,000 隨機</td></tr>
+      <tr><td>沒開擴充時不影響</td><td>同一個測試程式不加 <code>_xqmac</code> / <code>_xrqnt</code></td><td>非法指令（mcause = 2）</td></tr>
+      <tr><td>加 X1 / X2 沒改到舊版本</td><td>重新編譯 B1、X1，指令數與之前比對</td><td>完全相同</td></tr>
+      <tr><td>可重現</td><td>雲端與你的 Mac（Docker）各跑一次</td><td>指令數完全相同</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ===================================================== 11 -->
+<section class="chapter" id="cheat">
+  <div class="chapter-head"><span class="num">11</span><h2>指令速查與常見問題</h2><span class="sub">平常最常用的指令</span></div>
+
+  <h3>容器內：完整模型（<code>cd /work/runtime</code>）</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>指令</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr><td><code>make -j8 VARIANT=x2</code></td><td>編譯（b0 / b1 / x1 / x2）</td></tr>
+      <tr><td><code>make VARIANT=x2 run</code></td><td>執行一次推論、比對</td></tr>
+      <tr><td><code>make VARIANT=x2 profile</code></td><td>各運算指令數</td></tr>
+      <tr><td><code>make VARIANT=x2 analysis</code></td><td>workload 分析（先 profile）</td></tr>
+      <tr><td><code>make VARIANT=x1 X1_INSN=qdot8 run</code></td><td>X1 設計比較（qmac4 / qdot8）</td></tr>
+      <tr><td><code>make VARIANT=x2 X2_INSN=rqdm run</code></td><td>X2 設計比較</td></tr>
+      <tr><td><code>make audit</code> · <code>make dump</code> · <code>make OFFLINE=0</code></td><td>離線參數稽核 · 除錯檢查碼 · 原本的浮點初始化（對照）</td></tr>
+      <tr><td><code>make clean</code></td><td>刪除編譯產物（會連離線參數表一起重做）</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>容器內：微基準與指令測試（<code>cd /work</code>）</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>指令</th><th>作用</th></tr></thead>
+    <tbody>
+      <tr><td><code>bash scripts/build_spike.sh</code></td><td>編譯專案內的 Spike（X1 / X2 需要）</td></tr>
+      <tr><td><code>make test-xqmac</code> · <code>make test-xrqnt</code></td><td>自訂指令測試</td></tr>
+      <tr><td><code>make test-fc KERNEL=qfc_x2</code></td><td>FC 微基準（qfc_b0 / b1 / x1 / x2）</td></tr>
+      <tr><td><code>make test</code> · <code>make imix</code> · <code>make nofp</code></td><td>全部微基準 · 指令組成 · 確認沒有浮點指令</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Mac 終端機：版本控制</h3>
+  <div class="codewrap"><pre><code>git status
+git add -A ':!Claude outputs'
+git commit -m "說明"
+git push
+git tag x2
+git push --tags
+git diff b1 x2 --stat
+git checkout x1</code></pre></div>
+  <p>repo 已有 tag：<code>b0</code>、<code>b1</code>、<code>x1</code>（X2 commit 後再加 <code>x2</code>）。<code>git checkout x1</code> 看完後用 <code>git checkout main</code> 回來。</p>
+
+  <h3>常見問題</h3>
+  <details class="deep"><summary><code>zsh: command not found: #</code>、<code>too many arguments</code></summary><div class="body"><p>zsh 互動模式不認得 <code>#</code> 註解。把指令後面的說明拿掉再貼。</p></div></details>
+  <details class="deep"><summary><code>cd: no such file or directory: /work</code></summary><div class="body"><p>你在 Mac 的終端機，不在容器裡。先 <code>docker run --rm -it -v "$PWD":/work rv64-dev bash</code>。</p></div></details>
+  <details class="deep"><summary>X1 / X2 執行時 <code>Unable to load extlib</code> 或 <code>couldn't find extension</code></summary><div class="body"><p>專案內的 Spike 還沒編，或 <code>customext.mk.in</code> 改過但沒重新設定。執行 <code>rm -f /work/spike/build/Makefile</code> 再 <code>bash /work/scripts/build_spike.sh</code>。</p></div></details>
+  <details class="deep"><summary>出現 <code>TRAP mcause=2</code></summary><div class="body"><p>mcause = 2 是非法指令：程式用了自訂指令，但 Spike 的 ISA 字串沒有對應的 <code>_xqmac</code> / <code>_xrqnt</code>。用 Makefile 的 <code>VARIANT=x1</code> / <code>x2</code> 執行就會自動加上。mcause = 4 則是未對齊的 load。</p></div></details>
+  <details class="deep"><summary><code>status=FAIL</code>、<code>mismatches</code> 不是 0</summary><div class="body"><p>結果與 golden 不同。先確認 <code>build/io</code> 的輸入與 golden 是同一張圖（<code>verify_images.sh</code> 結束時會恢復成預設圖片）；若是改了 kernel，用 <code>make dump</code> 與 <code>dump_ref_tensors.py</code> 找出第一個不一致的運算。</p></div></details>
+  <details class="deep"><summary>指令數和這份導覽差一點點</summary><div class="body"><p>指令數會隨圖片些微變動（softmax 依數值跳過部分計算），15 張圖之間的差距小於 0.07%。預設圖片（評估集第 0 張）的數字就是本頁的數字。</p></div></details>
+</section>
+
+<footer>
+  <p>EE6455 高等計算機結構 · 期中 Project · 所有數字出自 repo 的 <code>results/</code>，在雲端與 Mac 的 Docker 容器各執行一次，結果相同。</p>
+</footer>
+</main>
+</div>
+
+<script>
+(function () {
+  // 程式碼區塊加「複製」按鈕
+  document.querySelectorAll(".codewrap").forEach(function (w) {
+    var pre = w.querySelector("pre");
+    if (!pre) return;
+    var b = document.createElement("button");
+    b.className = "copy"; b.type = "button"; b.textContent = "複製";
+    b.addEventListener("click", function () {
+      var text = pre.innerText;
+      var done = function () { b.textContent = "已複製"; setTimeout(function () { b.textContent = "複製"; }, 1500); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () { select(pre); });
+      } else { select(pre); }
+    });
+    if (w.querySelector(".label")) b.style.top = "28px";
+    w.appendChild(b);
+  });
+  function select(el) { var r = document.createRange(); r.selectNodeContents(el); var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); }
+
+  // 目錄：標示目前所在章節
+  var links = Array.prototype.slice.call(document.querySelectorAll("nav.toc a"));
+  var map = {};
+  links.forEach(function (a) { map[a.getAttribute("href").slice(1)] = a; });
+  var sections = Array.prototype.slice.call(document.querySelectorAll("section.chapter"));
+  if ("IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) {
+          links.forEach(function (a) { a.classList.remove("active"); });
+          var a = map[e.target.id]; if (a) a.classList.add("active");
+        }
+      });
+    }, { rootMargin: "-20% 0px -70% 0px" });
+    sections.forEach(function (s) { io.observe(s); });
+  }
+})();
+</script>
+</body></html>

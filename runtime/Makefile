@@ -20,6 +20,8 @@
 #       VARIANT=x1（B1 + 自訂指令 qmac8 的 GEMM：kernels/gemm_x1.h），執行檔 build/deit_x1.elf
 #         需要專案內的 Spike（bash ../scripts/build_spike.sh），以 _xqmac + --extlib 載入自訂指令
 #         X1_INSN=qmac4 / qdot8：設計比較用（4 lanes / 不累加），執行檔 build/deit_x1_qmac4.elf 等
+#       VARIANT=x2（X1 + 自訂指令 rqd / rqs 做 requant：kernels/requant_x2.h），執行檔 build/deit_x2.elf
+#         X2_INSN=rqdm：設計比較用（指令只做乘 + 捨入 + 位移，zp 與飽和仍用軟體）
 #   make VARIANT=b1 run / profile / analysis
 
 CC      := riscv-none-elf-gcc
@@ -65,12 +67,28 @@ else ifeq ($(VARIANT),x1)
   SPIKE       := $(SPIKE_DIR)/spike
   SPIKE_ISA   := $(SPIKE_ISA)_xqmac
   SPIKE_FLAGS := --extlib=$(SPIKE_DIR)/libcustomext.so
+else ifeq ($(VARIANT),x2)
+  X2_INSN  ?= rqd
+  ifeq ($(X2_INSN),rqd)
+    VAR_DEFS := -DDEIT_B1 -DDEIT_X1 -DXQMAC_MODE=8 -DDEIT_X2 -DXRQNT_FULL=1
+    VAR_TAG  := _x2
+  else ifeq ($(X2_INSN),rqdm)
+    VAR_DEFS := -DDEIT_B1 -DDEIT_X1 -DXQMAC_MODE=8 -DDEIT_X2 -DXRQNT_FULL=0
+    VAR_TAG  := _x2_rqdm
+  else
+    $(error X2_INSN 只能是 rqd 或 rqdm)
+  endif
+  # 自訂指令 qmac8（xqmac.cc）+ requant（xrqnt.cc），都在專案內 Spike 的 libcustomext.so
+  SPIKE_DIR   := $(abspath ../spike/build)
+  SPIKE       := $(SPIKE_DIR)/spike
+  SPIKE_ISA   := $(SPIKE_ISA)_xqmac_xrqnt
+  SPIKE_FLAGS := --extlib=$(SPIKE_DIR)/libcustomext.so
 else
-  $(error VARIANT 只能是 b0、b1 或 x1)
+  $(error VARIANT 只能是 b0、b1、x1 或 x2)
 endif
 # 結果檔名用的版本名稱（X1 的設計比較版本另外加上指令名稱）
-RES_TAG := $(VARIANT)$(if $(filter x1,$(VARIANT)),$(if $(filter qmac8,$(X1_INSN)),,_$(X1_INSN)))
-VAR_LABEL := $(if $(filter b0,$(VARIANT)),LiteRT Micro 原始 reference kernel,$(if $(filter b1,$(VARIANT)),軟體優化 kernel,B1 + 自訂指令 $(X1_INSN)))
+RES_TAG := $(VARIANT)$(if $(filter x1,$(VARIANT)),$(if $(filter qmac8,$(X1_INSN)),,_$(X1_INSN)))$(if $(filter x2,$(VARIANT)),$(if $(filter rqd,$(X2_INSN)),,_$(X2_INSN)))
+VAR_LABEL := $(if $(filter b0,$(VARIANT)),LiteRT Micro 原始 reference kernel,$(if $(filter b1,$(VARIANT)),軟體優化 kernel,$(if $(filter x1,$(VARIANT)),B1 + 自訂指令 $(X1_INSN),X1 + 自訂指令 $(X2_INSN))))
 OBJ     := $(BUILD)/obj-p$(OFFLINE)$(VAR_TAG)
 ifeq ($(OFFLINE),2)
   ELF_SUFFIX := $(VAR_TAG)
@@ -111,7 +129,7 @@ LDFLAGS := -march=$(ARCH) -mabi=$(ABI) -nostartfiles -T bsp/link_tflm.ld -Wl,--g
 TFLM_ALL  := $(shell find $(TFLM)/tensorflow -name '*.cc')
 TFLM_SRCS := $(filter-out %/micro_time.cc,$(TFLM_ALL))
 APP_SRCS  := main.cc kernels/gelu_int8.cc bsp/platform.cc
-B1_SRCS   := $(wildcard kernels/*_b1.cc) $(if $(filter x1,$(VARIANT)),kernels/gemm_x1.cc)
+B1_SRCS   := $(wildcard kernels/*_b1.cc) $(if $(filter x1 x2,$(VARIANT)),kernels/gemm_x1.cc)
 C_SRCS    := bsp/newlib_stubs.c bsp/fp_counter.c
 
 COMMON_OBJS := $(patsubst %.cc,$(OBJ)/%.o,$(TFLM_SRCS) kernels/gelu_int8.cc $(B1_SRCS) bsp/platform.cc) \

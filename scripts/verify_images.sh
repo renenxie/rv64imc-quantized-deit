@@ -7,7 +7,7 @@
 #        done
 #   2.（容器內）bash /work/scripts/verify_images.sh [SPIKE 路徑]
 #      驗證 B1：VARIANT=b1 bash /work/scripts/verify_images.sh
-#      驗證 X1：VARIANT=x1 bash /work/scripts/verify_images.sh（自動用專案內的 Spike + 自訂指令）
+#      驗證 X1 / X2：VARIANT=x1（或 x2）bash /work/scripts/verify_images.sh（自動用專案內的 Spike + 自訂指令）
 #
 # 每張圖：把 runtime/build/io_multi/<編號>/ 嵌進執行檔、在 Spike 上跑一次，收集 RESULT。
 # 結束後恢復成預設的 build/io（make run 用的那張圖）。
@@ -18,9 +18,10 @@ SPIKE="${1:-spike}"
 VARIANT="${VARIANT:-b0}"
 if [ "$VARIANT" = b0 ]; then ELF=build/deit.elf; else ELF=build/deit_${VARIANT}.elf; fi
 SPIKE_ARGS=(--isa=rv64imc_zicsr_zicntr)
-if [ "$VARIANT" = x1 ]; then   # 自訂指令只在專案內的 Spike（scripts/build_spike.sh）
+if [ "$VARIANT" = x1 ] || [ "$VARIANT" = x2 ]; then   # 自訂指令只在專案內的 Spike（scripts/build_spike.sh）
   SPIKE="${1:-$ROOT/spike/build/spike}"
-  SPIKE_ARGS=(--extlib="$ROOT/spike/build/libcustomext.so" --isa=rv64imc_zicsr_zicntr_xqmac)
+  EXT=_xqmac; [ "$VARIANT" = x2 ] && EXT=_xqmac_xrqnt
+  SPIKE_ARGS=(--extlib="$ROOT/spike/build/libcustomext.so" --isa=rv64imc_zicsr_zicntr$EXT)
 fi
 echo "版本：$VARIANT（$ELF）"
 cd "$RT"

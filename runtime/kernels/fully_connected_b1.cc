@@ -23,6 +23,9 @@
 #include <cstdint>
 
 #include "kernels/gemm_b1.h"
+#if defined(DEIT_X2)
+#include "kernels/requant_x2.h"
+#endif
 #include "tensorflow/lite/micro/kernels/fully_connected.h"
 #include "tensorflow/lite/micro/kernels/kernel_util.h"
 #include "tensorflow/lite/micro/micro_log.h"
@@ -36,6 +39,9 @@ struct OpDataFcB1 {
   OpDataFullyConnected base;
   int32_t* bias_eff;  // bias[n] + input_offset · Σ_k w[n][k]（每個輸出通道一個）
   bool fast;          // 是否走 B1 的快速路徑
+#if defined(DEIT_X2)
+  uint64_t* rq;       // [X2] 每個輸出通道打包好的 requant 參數（M、shift、zp）；nullptr = 用軟體 requant
+#endif
 };
 
 const TFLMRegistration& BaseRegistration() {
@@ -76,6 +82,23 @@ TfLiteStatus FcB1Prepare(TfLiteContext* context, TfLiteNode* node) {
       data->bias_eff[n] = (b ? b[n] : 0) + input_offset * wsum;
     }
     data->fast = true;
+#if defined(DEIT_X2)
+    // [X2] 每個通道的 (M, shift, zp) 打包成 64 位元，requant 用 rqs（一次四捨五入）一條指令完成
+    data->rq = nullptr;
+    bool fits = true;
+    for (int n = 0; n < n_out; ++n)
+      fits = fits && x2::Fits(data->base.output_zero_point, data->base.per_channel_output_shift[n],
+                              data->base.output_activation_min,
+                              data->base.output_activation_max, true);
+    if (fits) {
+      data->rq = static_cast<uint64_t*>(
+          context->AllocatePersistentBuffer(context, n_out * sizeof(uint64_t)));
+      for (int n = 0; n < n_out; ++n)
+        data->rq[n] = x2::Pack(data->base.per_channel_output_multiplier[n],
+                               data->base.per_channel_output_shift[n],
+                               data->base.output_zero_point);
+    }
+#endif
   }
 
   mc->DeallocateTempTfLiteTensor(input);
@@ -121,6 +144,15 @@ TfLiteStatus FcB1Eval(TfLiteContext* context, TfLiteNode* node) {
   const int32_t act_min = data->base.output_activation_min;
   const int32_t act_max = data->base.output_activation_max;
 
+#if defined(DEIT_X2)
+  if (data->rq != nullptr) {  // [X2] requant = 一條 rqs
+    const uint64_t* rq = data->rq;
+    b1::GemmInt8(x, w, batches, n_out, k_in, [&](int i, int j, int32_t acc) {
+      y[i * n_out + j] = x2::RqSingle(acc + bias_eff[j], rq[j]);
+    });
+    return kTfLiteOk;
+  }
+#endif
   // 內積核心（2 token × 4 輸出通道分塊）見 gemm_b1.h；這裡只負責每個輸出的 bias 與 requant
   b1::GemmInt8(x, w, batches, n_out, k_in, [&](int i, int j, int32_t acc) {
     y[i * n_out + j] =

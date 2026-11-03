@@ -15,6 +15,9 @@
 #include <cstdint>
 
 #include "kernels/requant_b1.h"
+#if defined(DEIT_X2)
+#include "kernels/requant_x2.h"
+#endif
 
 #include "tensorflow/lite/micro/kernels/add.h"
 #include "tensorflow/lite/micro/kernels/internal/common.h"
@@ -155,6 +158,17 @@ TfLiteStatus AddSubEval(TfLiteContext* context, TfLiteNode* node) {
   const int32_t* l2 = d->lut2 + 128;
   const int32_t om = p.output_multiplier, os = p.output_shift, oo = p.output_offset;
   const int32_t lo = p.output_activation_min, hi = p.output_activation_max;
+#if defined(DEIT_X2)
+  // [X2] 輸出 requant = 一條 rqd（SmallerThanOneExp 等於 shift ≤ 0 的兩次捨入版本）
+  if (os <= 0 && x2::Fits(oo, os, lo, hi, false)) {
+    const uint64_t rq = x2::Pack(om, os, oo);
+    BinaryLoop(GetTensorData<int8_t>(in1), w1, GetTensorData<int8_t>(in2), w2,
+               GetTensorData<int8_t>(out), R, C, [&](int8_t x, int8_t y) {
+                 return x2::RqDouble(kIsSub ? l1[x] - l2[y] : l1[x] + l2[y], rq);
+               });
+    return kTfLiteOk;
+  }
+#endif
   BinaryLoop(GetTensorData<int8_t>(in1), w1, GetTensorData<int8_t>(in2), w2,
              GetTensorData<int8_t>(out), R, C, [&](int8_t x, int8_t y) {
                const int32_t raw = kIsSub ? l1[x] - l2[y] : l1[x] + l2[y];
@@ -185,6 +199,16 @@ TfLiteStatus MulB1Eval(TfLiteContext* context, TfLiteNode* node) {
   const int32_t o1 = -p->input1_zero_point, o2 = -p->input2_zero_point;
   const int32_t om = p->output_multiplier, os = p->output_shift, oo = p->output_zero_point;
   const int32_t lo = p->output_activation_min, hi = p->output_activation_max;
+#if defined(DEIT_X2)
+  if (x2::Fits(oo, os, lo, hi, false)) {  // [X2] requant = 一條 rqd
+    const uint64_t rq = x2::Pack(om, os, oo);
+    BinaryLoop(GetTensorData<int8_t>(in1), w1, GetTensorData<int8_t>(in2), w2,
+               GetTensorData<int8_t>(out), R, C, [&](int8_t x, int8_t y) {
+                 return x2::RqDouble((o1 + x) * (o2 + y), rq);
+               });
+    return kTfLiteOk;
+  }
+#endif
   BinaryLoop(GetTensorData<int8_t>(in1), w1, GetTensorData<int8_t>(in2), w2,
              GetTensorData<int8_t>(out), R, C, [&](int8_t x, int8_t y) {
                return Clamp8(oo + b1::MulByQuantMult((o1 + x) * (o2 + y), om, os), lo,
@@ -226,6 +250,18 @@ TfLiteStatus MeanB1Eval(TfLiteContext* context, TfLiteNode* node) {
 
   const int8_t* x = GetTensorData<int8_t>(in);
   int8_t* y = GetTensorData<int8_t>(out);
+#if defined(DEIT_X2)
+  if (x2::Fits(d->output_zp, out_shift, -128, 127, false)) {  // [X2] requant = 一條 rqd
+    const uint64_t rq = x2::Pack(mult, out_shift, d->output_zp);
+    for (int r = 0; r < R; ++r) {
+      const int8_t* xr = x + r * C;
+      int32_t s = 0;
+      for (int c = 0; c < C; ++c) s += xr[c];
+      y[r] = x2::RqDouble(s - zp_sum, rq);
+    }
+    return kTfLiteOk;
+  }
+#endif
   for (int r = 0; r < R; ++r) {
     const int8_t* xr = x + r * C;
     int32_t s = 0;

@@ -1,8 +1,9 @@
 # Makefile — 在 Docker 容器 (rv64-dev) 內的 /work 執行
 #
 #   make test          # FC + 其他運算，全部測試
-#   make test-fc       # 只測 FC（KERNEL=qfc_b0 / qfc_b1 / qfc_x1）
+#   make test-fc       # 只測 FC（KERNEL=qfc_b0 / qfc_b1 / qfc_x1 / qfc_x2）
 #   make test-xqmac    # 自訂指令 qmac8 / qmac4 / qdot8 的驗證測試（directed + random）
+#   make test-xrqnt    # 自訂指令 rqd / rqs / rqdm / rqsm（requant，X2）的驗證測試
 #   make test-ops      # 只測 GELU / add / softmax / layernorm / attention matmul
 #   make imix                   # FC（small）的 instruction mix
 #   make imix-op CASE=softmax   # 某個運算的 instruction mix
@@ -36,8 +37,9 @@ BUILD   := build
 # 自訂指令（X1）：用專案內的 Spike（bash scripts/build_spike.sh 編譯），以 _xqmac + --extlib 載入
 SPIKE_X1     := $(abspath spike/build/spike)
 SPIKE_X1_CMD := $(SPIKE_X1) --extlib=$(abspath spike/build/libcustomext.so) --isa=$(SPIKE_ISA)_xqmac
+SPIKE_X2_CMD := $(SPIKE_X1) --extlib=$(abspath spike/build/libcustomext.so) --isa=$(SPIKE_ISA)_xqmac_xrqnt
 
-.PHONY: all test test-fc test-ops test-xqmac imix imix-op size nofp clean
+.PHONY: all test test-fc test-ops test-xqmac test-xrqnt imix imix-op size nofp clean
 .SECONDARY:   # 保留產生的測試資料 header，不要讓 make 自動刪掉
 .SECONDEXPANSION:
 
@@ -48,8 +50,9 @@ $(BUILD):
 # FC（= GEMM）
 # ======================================================================
 KERNEL  ?= qfc_b0
-KSRC    := src/kernels/$(KERNEL).c $(if $(filter qfc_x1,$(KERNEL)),src/kernels/qfc_b1.c)
-FC_SPIKE := $(if $(filter qfc_x1,$(KERNEL)),$(SPIKE_X1_CMD),$(SPIKE) --isa=$(SPIKE_ISA))
+KSRC    := src/kernels/$(KERNEL).c $(if $(filter qfc_x1 qfc_x2,$(KERNEL)),src/kernels/qfc_b1.c) \
+           $(if $(filter qfc_x2,$(KERNEL)),src/kernels/qfc_x1.c)
+FC_SPIKE := $(if $(filter qfc_x1,$(KERNEL)),$(SPIKE_X1_CMD),$(if $(filter qfc_x2,$(KERNEL)),$(SPIKE_X2_CMD),$(SPIKE) --isa=$(SPIKE_ISA)))
 
 # 測試案例：名稱 → M K N
 #   small       : 小尺寸、K 不是 8 的倍數（檢查尾端處理）
@@ -126,8 +129,18 @@ test-xqmac: $(BUILD)/test_xqmac.elf
 	@mkdir -p results
 	$(SPIKE_X1_CMD) $< | tee results/test_xqmac.txt
 	@echo "== 沒開 _xqmac（預期 illegal instruction）"
-	@$(SPIKE_X1) --isa=$(SPIKE_ISA) $< 2>&1 | head -1 | tee -a results/test_xqmac.txt | grep -q 'mcause=2' \
+	@$(SPIKE_X1) --isa=$(SPIKE_ISA) $< 2>&1 | grep -m1 TRAP | tee -a results/test_xqmac.txt | grep -q 'mcause=2' \
 	  && echo "OK：沒開擴充時自訂指令是非法指令" | tee -a results/test_xqmac.txt
+
+$(BUILD)/test_xrqnt.elf: src/tests/test_xrqnt.c src/common/xrqnt.h $(DEPS) | $(BUILD)
+	$(CC) $(CFLAGS) $(RT) src/tests/test_xrqnt.c $(LDFLAGS) -o $@
+
+test-xrqnt: $(BUILD)/test_xrqnt.elf
+	@mkdir -p results
+	$(SPIKE_X2_CMD) $< | tee results/test_xrqnt.txt
+	@echo "== 沒開 _xrqnt（預期 illegal instruction）"
+	@$(SPIKE_X1_CMD) $< 2>&1 | grep -m1 TRAP | tee -a results/test_xrqnt.txt | grep -q 'mcause=2' \
+	  && echo "OK：沒開擴充時自訂指令是非法指令" | tee -a results/test_xrqnt.txt
 
 # ======================================================================
 all: $(FC_ELFS) $(OP_ELFS)

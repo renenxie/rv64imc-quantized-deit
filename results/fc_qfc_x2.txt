@@ -1,0 +1,4 @@
+RESULT kernel=qfc_x2 M=4 K=40 N=12 insts=3450 macs=1920 mac_per_inst_x1000=556 inst_per_out=71 status=PASS errors=0
+RESULT kernel=qfc_x2 M=3 K=67 N=9 insts=13285 macs=1809 mac_per_inst_x1000=136 inst_per_out=492 status=PASS errors=0
+RESULT kernel=qfc_x2 M=16 K=192 N=768 insts=1584841 macs=2359296 mac_per_inst_x1000=1488 inst_per_out=128 status=PASS errors=0
+RESULT kernel=qfc_x2 M=16 K=192 N=576 insts=1188745 macs=1769472 mac_per_inst_x1000=1488 inst_per_out=128 status=PASS errors=0

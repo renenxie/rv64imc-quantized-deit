@@ -35,13 +35,14 @@ SYSTEM = {"csrr", "csrw", "csrs", "csrc", "csrrw", "csrrs", "csrrc", "csrwi", "c
           "rdinstret", "rdcycle", "rdtime", "fence", "fence.i", "ecall", "ebreak", "wfi", "mret", "nop"}
 # 自訂指令（X1，spike/customext/xqmac.cc）：每條做幾個 MAC；反組譯要先經過 xqmac_dis.py
 CUSTOM_LANES = {"qmac8": 8, "qmac4": 4, "qdot8": 8}
+CUSTOM_REQUANT = {"rqd", "rqs", "rqdm", "rqsm"}  # X2：requant（每條換出 1 個輸出元素）
 CLASSES = ["load", "store", "alu", "mul", "div", "branch", "jump", "system", "custom"]
 CLASS_ZH = {"load": "load", "store": "store", "alu": "整數 ALU", "mul": "乘法", "div": "除法/餘數",
             "branch": "條件分支", "jump": "跳躍/呼叫", "system": "CSR/系統", "custom": "自訂指令"}
 
 
 def classify(mn):
-    if mn in CUSTOM_LANES:
+    if mn in CUSTOM_LANES or mn in CUSTOM_REQUANT:
         return "custom"
     if mn in LOAD_W:
         return "load"
@@ -204,9 +205,13 @@ def main():
           f"| store / MAC | {stores / total_macs:.3f} |"]
     if mix["custom"]:
         cmacs = sum(CUSTOM_LANES[m] * by_mn[m] for m in CUSTOM_LANES)
-        L += [f"| 自訂指令（{'、'.join(m for m in CUSTOM_LANES if by_mn[m])}） | "
-              f"{mix['custom']:,}（{pct(mix['custom'], total)}） |",
-              f"| 由自訂指令完成的 MAC | {cmacs:,}（模型 MAC 的 {pct(cmacs, total_macs)}） |"]
+        used = [m for m in list(CUSTOM_LANES) + sorted(CUSTOM_REQUANT) if by_mn[m]]
+        L += [f"| 自訂指令（{'、'.join(used)}） | {mix['custom']:,}（{pct(mix['custom'], total)}） |"]
+        L += [f"| 　└ `{m}` | {by_mn[m]:,}（{pct(by_mn[m], total)}） |" for m in used]
+        L += [f"| 由自訂指令完成的 MAC | {cmacs:,}（模型 MAC 的 {pct(cmacs, total_macs)}） |"]
+        rq = sum(by_mn[m] for m in CUSTOM_REQUANT)
+        if rq:
+            L += [f"| 由自訂指令完成的 requant | {rq:,} 個輸出元素 |"]
     L.append("")
     if invoke_insts:
         L += [f"兩種量法差 {abs(total - invoke_insts):,} 條（{pct(abs(total - invoke_insts), invoke_insts)}），"

@@ -34,4 +34,8 @@ void qfc_b1(const qfc_params_t *p, const int8_t *in, const int8_t *w,
 void qfc_x1(const qfc_params_t *p, const int8_t *in, const int8_t *w,
             const int32_t *bias, int8_t *out);
 
+// X2：X1 + 自訂指令 rqd 做 requant（需要 Spike 開 _xqmac_xrqnt）
+void qfc_x2(const qfc_params_t *p, const int8_t *in, const int8_t *w,
+            const int32_t *bias, int8_t *out);
+
 #endif

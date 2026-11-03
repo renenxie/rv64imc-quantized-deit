@@ -21,6 +21,9 @@
 #include <cstring>
 
 #include "kernels/gemm_b1.h"
+#if defined(DEIT_X2)
+#include "kernels/requant_x2.h"
+#endif
 #include "tensorflow/lite/micro/kernels/conv.h"
 #include "tensorflow/lite/micro/kernels/internal/common.h"
 #include "tensorflow/lite/micro/kernels/kernel_util.h"
@@ -35,6 +38,9 @@ struct OpDataConvB1 {
   int32_t* bias_eff;  // bias[c] + input_offset · Σ w[c]
   int scratch_index;  // im2col 矩陣（每個 batch 共用）
   bool fast;
+#if defined(DEIT_X2)
+  uint64_t* rq;  // [X2] 每個輸出通道打包好的 requant 參數；nullptr = 用軟體 requant
+#endif
 };
 
 const TFLMRegistration& BaseRegistration() {
@@ -79,6 +85,22 @@ TfLiteStatus ConvB1Prepare(TfLiteContext* context, TfLiteNode* node) {
     TF_LITE_ENSURE_OK(context,
                       context->RequestScratchBufferInArena(context, m * k, &data->scratch_index));
     data->fast = true;
+#if defined(DEIT_X2)
+    data->rq = nullptr;
+    bool fits = true;
+    for (int c = 0; c < cout; ++c)
+      fits = fits && x2::Fits(data->base.output_zero_point, data->base.per_channel_output_shift[c],
+                              data->base.output_activation_min,
+                              data->base.output_activation_max, false);
+    if (fits) {
+      data->rq = static_cast<uint64_t*>(
+          context->AllocatePersistentBuffer(context, cout * sizeof(uint64_t)));
+      for (int c = 0; c < cout; ++c)
+        data->rq[c] = x2::Pack(data->base.per_channel_output_multiplier[c],
+                               data->base.per_channel_output_shift[c],
+                               data->base.output_zero_point);
+    }
+#endif
   }
 
   mc->DeallocateTempTfLiteTensor(input);
@@ -130,6 +152,15 @@ TfLiteStatus ConvB1Eval(TfLiteContext* context, TfLiteNode* node) {
       }
     }
     int8_t* yb = y + b * M * cout;
+#if defined(DEIT_X2)
+    if (data->rq != nullptr) {  // [X2] requant = 一條 rqd
+      const uint64_t* rq = data->rq;
+      b1::GemmInt8(cols, w, M, cout, K, [&](int i, int j, int32_t acc) {
+        yb[i * cout + j] = x2::RqDouble(acc + bias_eff[j], rq[j]);
+      });
+      continue;
+    }
+#endif
     b1::GemmInt8(cols, w, M, cout, K, [&](int i, int j, int32_t acc) {
       int32_t v = b1::MulByQuantMult(acc + bias_eff[j], mult[j], shift[j]);
       v += out_off;

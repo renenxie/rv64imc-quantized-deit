@@ -27,6 +27,9 @@
 #include "kernels/requant_b1.h"
 
 #include "kernels/gemm_b1.h"
+#if defined(DEIT_X2)
+#include "kernels/requant_x2.h"
+#endif
 #include "tensorflow/lite/micro/kernels/batch_matmul.h"
 #include "tensorflow/lite/micro/micro_context.h"
 #include "tensorflow/lite/micro/kernels/internal/common.h"
@@ -130,6 +133,10 @@ TfLiteStatus BmmB1Eval(TfLiteContext* context, TfLiteNode* node) {
   int8_t* rhs_t = params->adj_y ? nullptr
                                 : tflite::micro::GetTensorData<int8_t>(data->rhs_transposed_tensor);
 
+#if defined(DEIT_X2)
+  const bool use_rq = x2::Fits(out_zp, shift, act_min, act_max, false);
+  const uint64_t rq = x2::Pack(mult, shift, out_zp);
+#endif
   int32_t row_term[kMaxDim];  // K·za·zb − zb·Σ_k a[i][k]
   int32_t col_term[kMaxDim];  // −za·Σ_k b[j][k]
 
@@ -171,6 +178,14 @@ TfLiteStatus BmmB1Eval(TfLiteContext* context, TfLiteNode* node) {
         col_term[j] = -za * s;
       }
       int8_t* Y = out_data + bt * M * N;
+#if defined(DEIT_X2)
+      if (use_rq) {  // [X2] requant = 一條 rqd
+        x1::GemmInt8Aligned(Ap, kpad, Bp, kpad, M, N, kpad, [&](int i, int j, int32_t acc) {
+          Y[i * N + j] = x2::RqDouble(acc + row_term[i] + col_term[j], rq);
+        });
+        continue;
+      }
+#endif
       x1::GemmInt8Aligned(Ap, kpad, Bp, kpad, M, N, kpad, [&](int i, int j, int32_t acc) {
         int32_t v = b1::MulByQuantMult(acc + row_term[i] + col_term[j], mult, shift);
         v += out_zp;
@@ -205,6 +220,14 @@ TfLiteStatus BmmB1Eval(TfLiteContext* context, TfLiteNode* node) {
       col_term[j] = -za * s;
     }
     int8_t* Y = out_data + bt * M * N;
+#if defined(DEIT_X2)
+    if (use_rq) {  // [X2] requant = 一條 rqd
+      b1::GemmInt8(A, B, M, N, K, [&](int i, int j, int32_t acc) {
+        Y[i * N + j] = x2::RqDouble(acc + row_term[i] + col_term[j], rq);
+      });
+      continue;
+    }
+#endif
     b1::GemmInt8(A, B, M, N, K, [&](int i, int j, int32_t acc) {
       int32_t v = b1::MulByQuantMult(acc + row_term[i] + col_term[j],
                                                                mult, shift);

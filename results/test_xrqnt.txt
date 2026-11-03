@@ -1,0 +1,5 @@
+directed: PASS (0 errors)
+random: 20000 cases x 4 instructions: PASS
+RESULT test=xrqnt status=PASS errors=0
+TRAP mcause=2 mepc=0x80000480 mtval=0x1c5180b
+OK：沒開擴充時自訂指令是非法指令

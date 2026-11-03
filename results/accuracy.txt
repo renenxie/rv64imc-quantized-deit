@@ -1,4 +1,9 @@
+# DeiT-Tiny 在 Imagenette 評估集的準確率（1000 張，10 類，每類 100 張；類別對應到 ImageNet 的 1000 類）
+# 由 scripts/eval_tflite.py 以電腦版 LiteRT 計算
 model=deit_tiny_fp32.tflite input=float32 images=1000 top1=80.80% top5=95.10%
+# 早期 INT8 版：36 個 SQUEEZE 被量化工具留成浮點，不是完全整數（已不使用）
 model=deit_tiny_int8.tflite input=int8 images=1000 top1=77.60% top5=93.10%
-# 完全整數版（SQUEEZE→RESHAPE）
+# 最終採用：完全整數版（SQUEEZE→RESHAPE，489 個運算全部 INT8；權重搬回 flatbuffer 內後重測，結果相同）
 model=deit_tiny_int8.tflite input=int8 images=1000 top1=75.40% top5=93.50%
+# RISC-V 上的 B0、B1 輸出與電腦版 LiteRT 逐位元相同（results/verify_images_b0.txt、verify_images_b1.txt），
+# 因此準確率與上一行相同；離線參數表與 B1 軟體優化都不改變計算結果。

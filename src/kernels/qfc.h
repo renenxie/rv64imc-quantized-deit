@@ -26,4 +26,12 @@ typedef struct {
 void qfc_b0(const qfc_params_t *p, const int8_t *in, const int8_t *w,
             const int32_t *bias, int8_t *out);
 
+// B1：軟體優化（zero-point 移出內層迴圈、2×4 暫存器分塊），只用 RV64IMC 指令
+void qfc_b1(const qfc_params_t *p, const int8_t *in, const int8_t *w,
+            const int32_t *bias, int8_t *out);
+
+// X1：B1 + 自訂指令 qmac8（需要 Spike 開 _xqmac）
+void qfc_x1(const qfc_params_t *p, const int8_t *in, const int8_t *w,
+            const int32_t *bias, int8_t *out);
+
 #endif

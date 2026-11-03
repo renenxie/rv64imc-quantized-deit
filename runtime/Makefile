@@ -17,12 +17,16 @@
 #
 # 版本：VARIANT=b0（預設，LiteRT Micro 原本的 reference kernel）
 #       VARIANT=b1（軟體優化的 kernel：kernels/*_b1.cc），執行檔 build/deit_b1.elf
+#       VARIANT=x1（B1 + 自訂指令 qmac8 的 GEMM：kernels/gemm_x1.h），執行檔 build/deit_x1.elf
+#         需要專案內的 Spike（bash ../scripts/build_spike.sh），以 _xqmac + --extlib 載入自訂指令
+#         X1_INSN=qmac4 / qdot8：設計比較用（4 lanes / 不累加），執行檔 build/deit_x1_qmac4.elf 等
 #   make VARIANT=b1 run / profile / analysis
 
 CC      := riscv-none-elf-gcc
 CXX     := riscv-none-elf-g++
 HOSTCXX ?= g++
-SPIKE   := spike
+SPIKE   ?= spike
+SPIKE_FLAGS :=
 ARCH    := rv64imc_zicsr
 ABI     := lp64
 SPIKE_ISA := rv64imc_zicsr_zicntr
@@ -42,9 +46,31 @@ ifeq ($(VARIANT),b0)
 else ifeq ($(VARIANT),b1)
   VAR_DEFS := -DDEIT_B1
   VAR_TAG  := _b1
+else ifeq ($(VARIANT),x1)
+  X1_INSN  ?= qmac8
+  ifeq ($(X1_INSN),qmac8)
+    VAR_DEFS := -DDEIT_B1 -DDEIT_X1 -DXQMAC_MODE=8
+    VAR_TAG  := _x1
+  else ifeq ($(X1_INSN),qmac4)
+    VAR_DEFS := -DDEIT_B1 -DDEIT_X1 -DXQMAC_MODE=4
+    VAR_TAG  := _x1_qmac4
+  else ifeq ($(X1_INSN),qdot8)
+    VAR_DEFS := -DDEIT_B1 -DDEIT_X1 -DXQMAC_MODE=0
+    VAR_TAG  := _x1_qdot8
+  else
+    $(error X1_INSN 只能是 qmac8、qmac4 或 qdot8)
+  endif
+  # 自訂指令在專案內的 Spike（spike/customext/xqmac.cc，編成 libcustomext.so）
+  SPIKE_DIR   := $(abspath ../spike/build)
+  SPIKE       := $(SPIKE_DIR)/spike
+  SPIKE_ISA   := $(SPIKE_ISA)_xqmac
+  SPIKE_FLAGS := --extlib=$(SPIKE_DIR)/libcustomext.so
 else
-  $(error VARIANT 只能是 b0 或 b1)
+  $(error VARIANT 只能是 b0、b1 或 x1)
 endif
+# 結果檔名用的版本名稱（X1 的設計比較版本另外加上指令名稱）
+RES_TAG := $(VARIANT)$(if $(filter x1,$(VARIANT)),$(if $(filter qmac8,$(X1_INSN)),,_$(X1_INSN)))
+VAR_LABEL := $(if $(filter b0,$(VARIANT)),LiteRT Micro 原始 reference kernel,$(if $(filter b1,$(VARIANT)),軟體優化 kernel,B1 + 自訂指令 $(X1_INSN)))
 OBJ     := $(BUILD)/obj-p$(OFFLINE)$(VAR_TAG)
 ifeq ($(OFFLINE),2)
   ELF_SUFFIX := $(VAR_TAG)
@@ -85,7 +111,7 @@ LDFLAGS := -march=$(ARCH) -mabi=$(ABI) -nostartfiles -T bsp/link_tflm.ld -Wl,--g
 TFLM_ALL  := $(shell find $(TFLM)/tensorflow -name '*.cc')
 TFLM_SRCS := $(filter-out %/micro_time.cc,$(TFLM_ALL))
 APP_SRCS  := main.cc kernels/gelu_int8.cc bsp/platform.cc
-B1_SRCS   := $(wildcard kernels/*_b1.cc)
+B1_SRCS   := $(wildcard kernels/*_b1.cc) $(if $(filter x1,$(VARIANT)),kernels/gemm_x1.cc)
 C_SRCS    := bsp/newlib_stubs.c bsp/fp_counter.c
 
 COMMON_OBJS := $(patsubst %.cc,$(OBJ)/%.o,$(TFLM_SRCS) kernels/gelu_int8.cc $(B1_SRCS) bsp/platform.cc) \
@@ -136,21 +162,21 @@ params: $(PARAMS)
 
 # ---------------------------------------------------------------- 執行
 run: $(ELF)
-	$(SPIKE) --isa=$(SPIKE_ISA) $<
+	$(SPIKE) $(SPIKE_FLAGS) --isa=$(SPIKE_ISA) $<
 
 # 稽核：目標端照原本方式（軟體浮點）計算參數，逐筆與電腦算的離線參數表比對
 audit:
 	$(MAKE) OFFLINE=3 $(BUILD)/deit_audit.elf
-	$(SPIKE) --isa=$(SPIKE_ISA) $(BUILD)/deit_audit.elf
+	$(SPIKE) $(SPIKE_FLAGS) --isa=$(SPIKE_ISA) $(BUILD)/deit_audit.elf
 
 $(BUILD)/deit$(ELF_SUFFIX)_profile.elf: $(COMMON_OBJS) main.cc bsp/link_tflm.ld
 	$(CXX) $(CXXFLAGS) -DPROFILE -c main.cc -o $(OBJ)/main_profile.o
 	$(CXX) $(COMMON_OBJS) $(OBJ)/main_profile.o $(LDFLAGS) -o $@
 
 profile: $(BUILD)/deit$(ELF_SUFFIX)_profile.elf
-	$(SPIKE) --isa=$(SPIKE_ISA) $< > $(BUILD)/profile_rv.txt; tail -1 $(BUILD)/profile_rv.txt
-	python3 ../scripts/profile_report.py $(BUILD)/profile_rv.txt -o ../results/runtime_$(VARIANT)_profile \
-	    --label "$(VARIANT)（$(if $(VAR_TAG),軟體優化 kernel,LiteRT Micro 原始 reference kernel)，-O2）"
+	$(SPIKE) $(SPIKE_FLAGS) --isa=$(SPIKE_ISA) $< > $(BUILD)/profile_rv.txt; tail -1 $(BUILD)/profile_rv.txt
+	python3 ../scripts/profile_report.py $(BUILD)/profile_rv.txt -o ../results/runtime_$(RES_TAG)_profile \
+	    --label "$(RES_TAG)（$(VAR_LABEL)，-O2）"
 
 # 除錯用：保留所有中間 tensor，印出每個運算輸出的檢查碼（make dump > build/dump_rv.txt）
 $(BUILD)/deit$(ELF_SUFFIX)_dump.elf: $(COMMON_OBJS) main.cc bsp/link_tflm.ld
@@ -158,7 +184,7 @@ $(BUILD)/deit$(ELF_SUFFIX)_dump.elf: $(COMMON_OBJS) main.cc bsp/link_tflm.ld
 	$(CXX) $(COMMON_OBJS) $(OBJ)/main_dump.o $(LDFLAGS) -o $@
 
 dump: $(BUILD)/deit$(ELF_SUFFIX)_dump.elf
-	$(SPIKE) --isa=$(SPIKE_ISA) $<
+	$(SPIKE) $(SPIKE_FLAGS) --isa=$(SPIKE_ISA) $<
 
 # ---------------------------------------------------------------- workload 分析（規格 2.B）
 # deit_noinvoke.elf：同一份程式，只把 g_do_invoke 設成 0（程式碼位址完全相同），
@@ -168,19 +194,20 @@ $(BUILD)/deit$(ELF_SUFFIX)_noinvoke.elf: $(COMMON_OBJS) main.cc bsp/link_tflm.ld
 	$(CXX) $(COMMON_OBJS) $(OBJ)/main_noinvoke.o $(LDFLAGS) -o $@
 
 analysis: $(ELF) $(BUILD)/deit$(ELF_SUFFIX)_noinvoke.elf
-	$(SPIKE) -g --isa=$(SPIKE_ISA) $(ELF) > $(BUILD)/hist$(ELF_SUFFIX).txt 2>&1
+	$(SPIKE) $(SPIKE_FLAGS) -g --isa=$(SPIKE_ISA) $(ELF) > $(BUILD)/hist$(ELF_SUFFIX).txt 2>&1
 	@# 跳過推論的版本沒有輸出可比對，必然回報 FAIL，所以忽略它的結束碼（行首的 -）
-	-$(SPIKE) -g --isa=$(SPIKE_ISA) $(BUILD)/deit$(ELF_SUFFIX)_noinvoke.elf > $(BUILD)/hist$(ELF_SUFFIX)_noinvoke.txt 2>&1
-	riscv-none-elf-objdump -d -C $(ELF) > $(BUILD)/deit$(ELF_SUFFIX).dis
+	-$(SPIKE) $(SPIKE_FLAGS) -g --isa=$(SPIKE_ISA) $(BUILD)/deit$(ELF_SUFFIX)_noinvoke.elf > $(BUILD)/hist$(ELF_SUFFIX)_noinvoke.txt 2>&1
+	@# 自訂指令在 objdump 中是 .insn，經 xqmac_dis.py 換成 qmac8 等助記符（B0/B1 沒有自訂指令，內容不變）
+	riscv-none-elf-objdump -d -C $(ELF) | python3 ../scripts/xqmac_dis.py > $(BUILD)/deit$(ELF_SUFFIX).dis
 	riscv-none-elf-size -A $(ELF) > $(BUILD)/size$(ELF_SUFFIX).txt
 	python3 ../scripts/hot_loops.py $(BUILD)/hist$(ELF_SUFFIX).txt $(BUILD)/deit$(ELF_SUFFIX).dis \
-	    -o ../results/hot_loops_$(VARIANT).md
+	    -o ../results/hot_loops_$(RES_TAG).md
 	python3 ../scripts/check_nofp.py $(BUILD)/hist$(ELF_SUFFIX).txt $(BUILD)/deit$(ELF_SUFFIX).dis
 	python3 ../scripts/workload_analysis.py --hist $(BUILD)/hist$(ELF_SUFFIX).txt \
 	    --hist-base $(BUILD)/hist$(ELF_SUFFIX)_noinvoke.txt --dis $(BUILD)/deit$(ELF_SUFFIX).dis \
 	    --size $(BUILD)/size$(ELF_SUFFIX).txt --macs ../results/model_macs.txt \
-	    --profile ../results/runtime_$(VARIANT)_profile_ops.csv -o ../results/workload_$(VARIANT) \
-	    --label "$(VARIANT)（$(if $(VAR_TAG),軟體優化 kernel,LiteRT Micro 原始 reference kernel)，RV64IMC，-O2）"
+	    --profile ../results/runtime_$(RES_TAG)_profile_ops.csv -o ../results/workload_$(RES_TAG) \
+	    --label "$(RES_TAG)（$(VAR_LABEL)，$(SPIKE_ISA)，-O2）"
 
 # 產生輸入圖片（INT8）與 Python LiteRT 參考答案；需要 ai-edge-litert、pillow
 io:

@@ -1,0 +1,6 @@
+directed: PASS (0 errors)
+random: 10000 cases x 3 instructions: PASS
+dot768: got 197868 ref 197868, 578 insts for 768 MACs
+RESULT test=xqmac status=PASS errors=0
+TRAP mcause=2 mepc=0x800004be mtval=0xf7858b
+OK：沒開擴充時自訂指令是非法指令

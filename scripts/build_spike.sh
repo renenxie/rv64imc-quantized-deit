@@ -25,6 +25,6 @@ if [ ! -f Makefile ]; then
       --without-boost --without-boost-asio --without-boost-regex > configure.log
 fi
 echo "==> make -j$JOBS"
-make -j"$JOBS" spike > make.log 2>&1 || { tail -30 make.log; echo "編譯失敗，完整紀錄：$BLD/make.log"; exit 1; }
+make -j"$JOBS" spike libcustomext.so > make.log 2>&1 || { tail -30 make.log; echo "編譯失敗，完整紀錄：$BLD/make.log"; exit 1; }
 echo "完成：$BLD/spike"
 "$BLD/spike" --help 2>&1 | head -1

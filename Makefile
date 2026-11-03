@@ -1,7 +1,8 @@
 # Makefile — 在 Docker 容器 (rv64-dev) 內的 /work 執行
 #
 #   make test          # FC + 其他運算，全部測試
-#   make test-fc       # 只測 FC（KERNEL=qfc_b0 可換版本）
+#   make test-fc       # 只測 FC（KERNEL=qfc_b0 / qfc_b1 / qfc_x1）
+#   make test-xqmac    # 自訂指令 qmac8 / qmac4 / qdot8 的驗證測試（directed + random）
 #   make test-ops      # 只測 GELU / add / softmax / layernorm / attention matmul
 #   make imix                   # FC（small）的 instruction mix
 #   make imix-op CASE=softmax   # 某個運算的 instruction mix
@@ -32,7 +33,11 @@ DEPS    := $(RT) src/common/link.ld $(wildcard src/common/*.h src/kernels/*.h sr
 
 BUILD   := build
 
-.PHONY: all test test-fc test-ops imix imix-op size nofp clean
+# 自訂指令（X1）：用專案內的 Spike（bash scripts/build_spike.sh 編譯），以 _xqmac + --extlib 載入
+SPIKE_X1     := $(abspath spike/build/spike)
+SPIKE_X1_CMD := $(SPIKE_X1) --extlib=$(abspath spike/build/libcustomext.so) --isa=$(SPIKE_ISA)_xqmac
+
+.PHONY: all test test-fc test-ops test-xqmac imix imix-op size nofp clean
 .SECONDARY:   # 保留產生的測試資料 header，不要讓 make 自動刪掉
 .SECONDEXPANSION:
 
@@ -43,7 +48,8 @@ $(BUILD):
 # FC（= GEMM）
 # ======================================================================
 KERNEL  ?= qfc_b0
-KSRC    := src/kernels/$(KERNEL).c
+KSRC    := src/kernels/$(KERNEL).c $(if $(filter qfc_x1,$(KERNEL)),src/kernels/qfc_b1.c)
+FC_SPIKE := $(if $(filter qfc_x1,$(KERNEL)),$(SPIKE_X1_CMD),$(SPIKE) --isa=$(SPIKE_ISA))
 
 # 測試案例：名稱 → M K N
 #   small       : 小尺寸、K 不是 8 的倍數（檢查尾端處理）
@@ -69,7 +75,7 @@ test-fc: $(FC_ELFS)
 	@rm -f results/fc_$(KERNEL).txt
 	@for e in $(FC_ELFS); do \
 	  echo "== $$e"; \
-	  $(SPIKE) --isa=$(SPIKE_ISA) $$e | tee -a results/fc_$(KERNEL).txt | grep -E 'RESULT|mismatch'; \
+	  $(FC_SPIKE) $$e | tee -a results/fc_$(KERNEL).txt | grep -E 'RESULT|mismatch'; \
 	done
 
 # ======================================================================
@@ -108,6 +114,20 @@ test-ops: $(OP_ELFS)
 	  echo "== $$c"; \
 	  $(SPIKE) --isa=$(SPIKE_ISA) $(BUILD)/op_$$c.elf | tee -a results/ops_b0.txt | grep -E 'RESULT|mismatch|TRAP'; \
 	done
+
+# ======================================================================
+# 自訂指令驗證：directed（邊界值）+ random（10000 組）+ K=768 長內積，與 C 參考模型比對；
+# 再確認沒開 _xqmac 時同一個程式會觸發 illegal instruction（mcause=2）
+# ======================================================================
+$(BUILD)/test_xqmac.elf: src/tests/test_xqmac.c src/common/xqmac.h $(DEPS) | $(BUILD)
+	$(CC) $(CFLAGS) $(RT) src/tests/test_xqmac.c $(LDFLAGS) -o $@
+
+test-xqmac: $(BUILD)/test_xqmac.elf
+	@mkdir -p results
+	$(SPIKE_X1_CMD) $< | tee results/test_xqmac.txt
+	@echo "== 沒開 _xqmac（預期 illegal instruction）"
+	@$(SPIKE_X1) --isa=$(SPIKE_ISA) $< 2>&1 | head -1 | tee -a results/test_xqmac.txt | grep -q 'mcause=2' \
+	  && echo "OK：沒開擴充時自訂指令是非法指令" | tee -a results/test_xqmac.txt
 
 # ======================================================================
 all: $(FC_ELFS) $(OP_ELFS)

@@ -7,12 +7,30 @@
       電腦版 LiteRT 支援這種格式，但 LiteRT Micro 不支援——它會把這些權重當成空的，
       推論結果就會錯。搬回標準位置後，兩者讀到的權重完全相同。
 權重內容、運算圖、量化參數都不變。
+
+另外：TFLite schema 規定 Buffer.data 要 16-byte 對齊（force_align: 16），但 Python 的
+flatbuffers object API 不理會 force_align（權重只有 4-byte 甚至 1-byte 對齊）。
+這裡在打包時把每個 buffer 的資料對齊到 16 byte，與官方 C++ converter 輸出的格式一致；
+X1 的自訂指令 kernel 用 8-byte 的 ld 一次讀 8 個權重，需要這個對齊。
 """
 import argparse
 
 import flatbuffers
 import numpy as np
 from ai_edge_litert import schema_py_generated as fb
+
+
+class _AlignedBuilder(flatbuffers.Builder):
+    """uint8 numpy 向量（= Buffer.data）的資料起點對齊 16 byte（schema 的 force_align: 16）。"""
+
+    def CreateNumpyVector(self, x):
+        if x.dtype == np.uint8 and x.ndim == 1:
+            self.StartVector(1, x.size, 16)
+            self.head = self.head - x.size
+            self.Bytes[self.head:self.head + x.size] = x.tobytes()
+            self.vectorNumElems = x.size
+            return self.EndVector()
+        return super().CreateNumpyVector(x)
 
 
 def inline_buffers(raw: bytes) -> bytes:
@@ -23,7 +41,7 @@ def inline_buffers(raw: bytes) -> bytes:
             b.data = np.frombuffer(raw[b.offset:b.offset + b.size], dtype=np.uint8)
             b.offset, b.size = 0, 0
             moved += 1
-    builder = flatbuffers.Builder(len(raw) + 1024)
+    builder = _AlignedBuilder(len(raw) + 1024)
     builder.Finish(m.Pack(builder), file_identifier=b"TFL3")
     print(f"權重搬回 flatbuffer 內部：{moved} 個 buffer")
     return bytes(builder.Output())

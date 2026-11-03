@@ -33,12 +33,16 @@ BRANCH = {"beq", "bne", "blt", "bge", "bltu", "bgeu", "beqz", "bnez", "blez", "b
 JUMP = {"jal", "j", "jalr", "jr", "ret", "call", "tail"}
 SYSTEM = {"csrr", "csrw", "csrs", "csrc", "csrrw", "csrrs", "csrrc", "csrwi", "csrsi", "csrci",
           "rdinstret", "rdcycle", "rdtime", "fence", "fence.i", "ecall", "ebreak", "wfi", "mret", "nop"}
-CLASSES = ["load", "store", "alu", "mul", "div", "branch", "jump", "system"]
+# 自訂指令（X1，spike/customext/xqmac.cc）：每條做幾個 MAC；反組譯要先經過 xqmac_dis.py
+CUSTOM_LANES = {"qmac8": 8, "qmac4": 4, "qdot8": 8}
+CLASSES = ["load", "store", "alu", "mul", "div", "branch", "jump", "system", "custom"]
 CLASS_ZH = {"load": "load", "store": "store", "alu": "整數 ALU", "mul": "乘法", "div": "除法/餘數",
-            "branch": "條件分支", "jump": "跳躍/呼叫", "system": "CSR/系統"}
+            "branch": "條件分支", "jump": "跳躍/呼叫", "system": "CSR/系統", "custom": "自訂指令"}
 
 
 def classify(mn):
+    if mn in CUSTOM_LANES:
+        return "custom"
     if mn in LOAD_W:
         return "load"
     if mn in STORE_W:
@@ -58,8 +62,8 @@ def classify(mn):
 
 # 函式名稱 → 所屬運算（依函式歸類；共用函式另列）
 GROUPS = [
-    ("FULLY_CONNECTED", r"FullyConnected"),
-    ("BATCH_MATMUL", r"BatchMatMul"),
+    ("FULLY_CONNECTED", r"FullyConnected|FcB1"),
+    ("BATCH_MATMUL", r"BatchMatMul|BmmB1"),
     ("CONV_2D", r"Conv"),
     ("SOFTMAX", r"Softmax|exp_on_negative|one_over_one_plus|GetReciprocal|FixedPoint|Rescale|"
                 r"SaturatingRoundingMultiplyByPOT|RoundingDivideByPOT|exp_on_interval"),
@@ -197,7 +201,13 @@ def main():
           f"| **MAC / 指令** | **{total_macs / total:.4f}**（每個 MAC 平均 {total / total_macs:.2f} 條指令） |",
           f"| 記憶體指令（load + store） | {loads + stores:,}（{pct(loads + stores, total)}） |",
           f"| load / MAC | {loads / total_macs:.3f} |",
-          f"| store / MAC | {stores / total_macs:.3f} |", ""]
+          f"| store / MAC | {stores / total_macs:.3f} |"]
+    if mix["custom"]:
+        cmacs = sum(CUSTOM_LANES[m] * by_mn[m] for m in CUSTOM_LANES)
+        L += [f"| 自訂指令（{'、'.join(m for m in CUSTOM_LANES if by_mn[m])}） | "
+              f"{mix['custom']:,}（{pct(mix['custom'], total)}） |",
+              f"| 由自訂指令完成的 MAC | {cmacs:,}（模型 MAC 的 {pct(cmacs, total_macs)}） |"]
+    L.append("")
     if invoke_insts:
         L += [f"兩種量法差 {abs(total - invoke_insts):,} 條（{pct(abs(total - invoke_insts), invoke_insts)}），"
               "來自 Invoke 前後讀計數器與比對程式的些微差異，可忽略。", ""]
@@ -246,13 +256,13 @@ def main():
 
     # ------------------------------------------------ 5. 依函式歸類的指令組成
     L += ["## 5. 各類程式碼的指令組成（依函式名稱歸類）", "",
-          "| 歸類 | 指令數 | 佔比 | load | store | ALU | 乘法 | 分支 | 跳躍 | 其他 |",
-          "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+          "| 歸類 | 指令數 | 佔比 | load | store | ALU | 乘法 | 自訂 | 分支 | 跳躍 | 其他 |",
+          "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for g, cnt in sorted(gmix.items(), key=lambda kv: -sum(kv[1].values())):
         s = sum(cnt.values())
         other = cnt["div"] + cnt["system"]
         L.append(f"| {g} | {s:,} | {pct(s, total)} | {pct(cnt['load'], s)} | {pct(cnt['store'], s)} | "
-                 f"{pct(cnt['alu'], s)} | {pct(cnt['mul'], s)} | {pct(cnt['branch'], s)} | "
+                 f"{pct(cnt['alu'], s)} | {pct(cnt['mul'], s)} | {pct(cnt['custom'], s)} | {pct(cnt['branch'], s)} | "
                  f"{pct(cnt['jump'], s)} | {pct(other, s)} |")
     L.append("")
 
@@ -293,7 +303,9 @@ def main():
             fsize[name] = e - s
     keys = [("FullyConnectedEval", "FC"), ("BatchMatMulEval", "BATCH_MATMUL"), ("ConvPerChannel", "CONV_2D"),
             ("SoftmaxInt8", "SOFTMAX"), ("exp_on_negative_values", "SOFTMAX exp"),
-            ("MultiplyByQuantizedMultiplier(int, int, int)", "requant")]
+            ("MultiplyByQuantizedMultiplier(int, int, int)", "requant"),
+            ("FcB1Eval", "FC（B1/X1 kernel）"), ("BmmB1Eval", "BATCH_MATMUL（B1/X1 kernel）"),
+            ("ConvB1Eval", "CONV_2D（B1/X1 kernel）")]
     L += ["## 7. Code size", "",
           "| 區段 | bytes | 內容 |", "|---|---:|---|",
           f"| .text | {sec.get('.text', 0):,} | 程式碼（LiteRT Micro + kernel + 驅動） |",
@@ -321,6 +333,7 @@ def main():
           f"平均每次 load {load_bytes / loads:.2f} bytes；`lb`/`lbu` 佔 load 的 "
           f"{pct(load_w['lb'] + load_w['lbu'], loads)}",
           f"- 乘法指令佔 {pct(mix['mul'], total)}；每個 MAC {mix['mul'] / total_macs:.2f} 條乘法",
+          f"- 自訂指令佔 {pct(mix['custom'], total)}（{mix['custom']:,} 條）",
           "- 各運算每個 MAC 的指令數：" + "、".join(
               f"{k} {agg[k][1] / agg[k][2]:.2f}" for k in agg if agg[k][2]),
           "- 各運算每個輸出元素的指令數：" + "、".join(

@@ -1,11 +1,12 @@
+# [期中project 修改] 不再把 riscv / disasm / softfloat / spike_main 靜態庫連進 libcustomext.so：
+# 原本的寫法會讓 .so 帶一份自己的 Spike 核心，用 --extlib 載入時重複註冊裝置
+# （"Plugin imsic_mmio already registered"）而中止。改成符號在載入時向 spike 主程式解析
+# （spike 以 --export-dynamic 連結）。
+# dummy_rocc.cc 需要 rocc_t（spike 主程式沒有連進來），所以移出；它只是 RoCC 範例，本專案用不到。
 customext_subproject_deps = \
-	spike_main \
-	riscv \
-	disasm \
-	softfloat \
 
 customext_srcs = \
-	dummy_rocc.cc \
 	cflush.cc \
+	xqmac.cc \
 
 customext_install_shared_lib = yes

@@ -19,8 +19,16 @@
 
 namespace b1 {
 
+// B1 版本直接叫 GemmInt8；X1 版本改名 GemmInt8Rv64，由檔案最後的 GemmInt8 決定要不要用自訂指令
+// （B1 不多包一層，產生的程式碼與加入 X1 之前完全相同）
+#if defined(DEIT_X1)
+#define B1_GEMM_RV64 GemmInt8Rv64
+#else
+#define B1_GEMM_RV64 GemmInt8
+#endif
+
 template <typename Finalize>
-inline void GemmInt8(const int8_t* __restrict A, const int8_t* __restrict B, int M, int N, int K,
+inline void B1_GEMM_RV64(const int8_t* __restrict A, const int8_t* __restrict B, int M, int N, int K,
                      Finalize finalize) {
   const int k4 = K & ~3;
   int i = 0;
@@ -98,5 +106,28 @@ inline void GemmInt8(const int8_t* __restrict A, const int8_t* __restrict B, int
 }
 
 }  // namespace b1
+
+#undef B1_GEMM_RV64
+
+// [X1] -DDEIT_X1 時，各 kernel 呼叫的 b1::GemmInt8 在符合對齊條件時改用自訂指令 qmac8
+// 的 x1::GemmInt8Aligned（gemm_x1.h），否則走回上面只用 RV64IMC 的 GemmInt8Rv64。
+#if defined(DEIT_X1)
+#include "kernels/gemm_x1.h"
+
+namespace b1 {
+
+template <typename Finalize>
+inline void GemmInt8(const int8_t* __restrict A, const int8_t* __restrict B, int M, int N, int K,
+                     Finalize finalize) {
+  if (x1::Aligned8(A) && x1::Aligned8(B) && K % 8 == 0) {
+    x1::GemmInt8Aligned(A, K, B, K, M, N, K, finalize);
+    return;
+  }
+  ++g_x1_fallback_calls;
+  GemmInt8Rv64(A, B, M, N, K, finalize);
+}
+
+}  // namespace b1
+#endif  // DEIT_X1
 
 #endif  // RUNTIME_KERNELS_GEMM_B1_H_

@@ -15,6 +15,9 @@
 #include "tensorflow/lite/micro/micro_profiler.h"
 #include "tensorflow/lite/micro/offline_params.h"
 #include "op_resolver.h"
+#if defined(DEIT_X1)
+extern "C" unsigned long g_x1_fallback_calls;
+#endif
 
 // 由 data.S 以 .incbin 嵌入
 extern "C" const uint8_t g_model[];
@@ -204,6 +207,10 @@ int main() {
   const bool fp_ok = p1 == p0;
 #endif
   const bool pass = mismatch == 0 && fp_ok;
+#if defined(DEIT_X1)
+  // [X1] GEMM 因為對齊 / K 不是 8 的倍數而走回 B1 版本的次數（kernels/gemm_x1.h）
+  printf("X1 GEMM 走回 B1 版本的呼叫次數：%lu\n", g_x1_fallback_calls);
+#endif
   printf("RESULT model=deit_tiny_int8 invoke_insts=%lu fp_calls_in_invoke=%lu fp_calls_total=%lu "
          "top1=%d golden_top1=%d mismatches=%d maxdiff=%d status=%s\n",
          (unsigned long)(i1 - i0), (unsigned long)(p1 - p0), (unsigned long)fp_total, top, gtop,

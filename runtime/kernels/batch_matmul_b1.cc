@@ -14,6 +14,10 @@
 //     → 順便消除 B0 內層迴圈每圈從 stack 重讀 2 次 zero-point 的問題
 //  3. adj_y = false（P·V）時，V 先轉置成 [64][197]，讓內積兩邊都是連續記憶體（B0 也做同樣的轉置）
 //
+// [X1] 自訂指令 qmac8 一次讀 8 個 byte（ld 必須 8-byte 對齊），P·V 的 K = 197 不是 8 的倍數，
+//      所以 X1 版本另外把 A（P）與轉置後的 V 複製到 K 補齊成 200 的暫存區（補 0，不影響內積），
+//      列和、行和仍以原始 K 計算。Q·Kᵀ（K = 64）不需要補齊。
+//
 // requant 與 B0 相同：tflite::micro::MultiplyByQuantizedMultiplier（兩次四捨五入的版本）。
 // 只處理 DeiT 用到的情況（INT8、adj_x = false、兩邊 batch 維度相同）；其他情況交回原本的 kernel。
 #pragma GCC optimize("no-schedule-insns")  // 理由見 gemm_b1.h
@@ -24,6 +28,7 @@
 
 #include "kernels/gemm_b1.h"
 #include "tensorflow/lite/micro/kernels/batch_matmul.h"
+#include "tensorflow/lite/micro/micro_context.h"
 #include "tensorflow/lite/micro/kernels/internal/common.h"
 #include "tensorflow/lite/micro/kernels/kernel_util.h"
 
@@ -38,6 +43,41 @@ const TFLMRegistration& BaseRegistration() {
   return reg;
 }
 
+#if defined(DEIT_X1)
+// 第一個成員必須是 OpDataBatchMatmul：LiteRT Micro 原本的 Prepare 會把 user_data 當成它來用
+struct OpDataBmmX1 {
+  OpDataBatchMatmul base;
+  int pad_scratch;  // K 補齊到 8 的倍數用的暫存區（-1 = 不需要）
+};
+
+void* BmmB1Init(TfLiteContext* context, const char*, size_t) {
+  return context->AllocatePersistentBuffer(context, sizeof(OpDataBmmX1));
+}
+
+TfLiteStatus BmmB1Prepare(TfLiteContext* context, TfLiteNode* node) {
+  TF_LITE_ENSURE_OK(context, BaseRegistration().prepare(context, node));
+  auto* data = static_cast<OpDataBmmX1*>(node->user_data);
+  data->pad_scratch = -1;
+  tflite::MicroContext* mc = tflite::GetMicroContext(context);
+  TfLiteTensor* lhs = mc->AllocateTempInputTensor(node, 0);
+  TfLiteTensor* rhs = mc->AllocateTempInputTensor(node, 1);
+  const auto* params = static_cast<const TfLiteBatchMatMulParams*>(node->builtin_data);
+  const int rank = lhs->dims->size;
+  if (lhs->type == kTfLiteInt8 && rank >= 2 && rhs->dims->size == rank) {
+    const int M = lhs->dims->data[rank - 2];
+    const int K = lhs->dims->data[rank - 1];
+    const int N = params->adj_y ? rhs->dims->data[rank - 2] : rhs->dims->data[rank - 1];
+    if (K % 8 != 0) {
+      const int kpad = (K + 7) & ~7;
+      TF_LITE_ENSURE_OK(context, context->RequestScratchBufferInArena(
+                                     context, (M + N) * kpad, &data->pad_scratch));
+    }
+  }
+  mc->DeallocateTempTfLiteTensor(lhs);
+  mc->DeallocateTempTfLiteTensor(rhs);
+  return kTfLiteOk;
+}
+#else
 void* BmmB1Init(TfLiteContext* context, const char* buffer, size_t length) {
   return BaseRegistration().init(context, buffer, length);
 }
@@ -46,6 +86,7 @@ TfLiteStatus BmmB1Prepare(TfLiteContext* context, TfLiteNode* node) {
   // LiteRT Micro 原本的 Prepare：檢查形狀、配置轉置用的暫存 tensor、requant 參數（離線參數表）
   return BaseRegistration().prepare(context, node);
 }
+#endif
 
 TfLiteStatus BmmB1Eval(TfLiteContext* context, TfLiteNode* node) {
   const auto* params = static_cast<const TfLiteBatchMatMulParams*>(node->builtin_data);
@@ -91,6 +132,56 @@ TfLiteStatus BmmB1Eval(TfLiteContext* context, TfLiteNode* node) {
 
   int32_t row_term[kMaxDim];  // K·za·zb − zb·Σ_k a[i][k]
   int32_t col_term[kMaxDim];  // −za·Σ_k b[j][k]
+
+#if defined(DEIT_X1)
+  // [X1] K 不是 8 的倍數：A、Bᵀ 複製到列距 kpad 的暫存區（尾端補 0），再用 qmac8 的 GEMM
+  const int pad_scratch = static_cast<OpDataBmmX1*>(node->user_data)->pad_scratch;
+  if (pad_scratch >= 0) {
+    const int kpad = (K + 7) & ~7;
+    int8_t* Ap = static_cast<int8_t*>(context->GetScratchBuffer(context, pad_scratch));
+    int8_t* Bp = Ap + M * kpad;
+    for (int i = 0; i < M; ++i)
+      for (int k = K; k < kpad; ++k) Ap[i * kpad + k] = 0;
+    for (int j = 0; j < N; ++j)
+      for (int k = K; k < kpad; ++k) Bp[j * kpad + k] = 0;
+    for (int bt = 0; bt < batches; ++bt) {
+      const int8_t* A = lhs_data + bt * M * K;
+      for (int i = 0; i < M; ++i) {
+        const int8_t* src = A + i * K;
+        int8_t* dst = Ap + i * kpad;
+        int32_t s = 0;
+        for (int k = 0; k < K; ++k) {
+          dst[k] = src[k];
+          s += src[k];
+        }
+        row_term[i] = kzz - zb * s;
+      }
+      if (params->adj_y) {  // rhs 已經是 [N][K]
+        const int8_t* src = rhs_data + bt * N * K;
+        for (int j = 0; j < N; ++j)
+          for (int k = 0; k < K; ++k) Bp[j * kpad + k] = src[j * K + k];
+      } else {  // [K][N] 轉置成 [N][kpad]
+        const int8_t* src = rhs_data + bt * K * N;
+        for (int k = 0; k < K; ++k)
+          for (int n = 0; n < N; ++n) Bp[n * kpad + k] = src[k * N + n];
+      }
+      for (int j = 0; j < N; ++j) {
+        int32_t s = 0;
+        for (int k = 0; k < K; ++k) s += Bp[j * kpad + k];
+        col_term[j] = -za * s;
+      }
+      int8_t* Y = out_data + bt * M * N;
+      x1::GemmInt8Aligned(Ap, kpad, Bp, kpad, M, N, kpad, [&](int i, int j, int32_t acc) {
+        int32_t v = b1::MulByQuantMult(acc + row_term[i] + col_term[j], mult, shift);
+        v += out_zp;
+        if (v < act_min) v = act_min;
+        if (v > act_max) v = act_max;
+        Y[i * N + j] = static_cast<int8_t>(v);
+      });
+    }
+    return kTfLiteOk;
+  }
+#endif
 
   for (int bt = 0; bt < batches; ++bt) {
     const int8_t* A = lhs_data + bt * M * K;

@@ -40,8 +40,8 @@ jal,jump,162387,0.0037
 sraiw,alu,135019,0.0031
 negw,alu,107767,0.0025
 blez,branch,97275,0.0022
-zext.b,alu,77172,0.0018
 srl,alu,77172,0.0018
+zext.b,alu,77172,0.0018
 srli,alu,65356,0.0015
 j,jump,63962,0.0015
 sw,store,41389,0.0009

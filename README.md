@@ -6,6 +6,8 @@ EE6455 高等計算機結構 term project：在 **bare-metal RV64IMC**（Spike �
 Quantized (W8A8) DeiT-Tiny running bare-metal on RV64IMC (LiteRT Micro + Spike), accelerated with
 custom ISA extensions for packed INT8 MAC (`qmac8`) and requantization (`rqd` / `rqs`).
 
+**期中簡報 / Midterm slides：** [Google Slides](https://docs.google.com/presentation/d/1UriBwf7xcfVLRa4dl0uA1kfRROGW6qB6/edit?usp=sharing)
+
 ## 結果
 
 一次完整推論（1 張 224×224 圖片）的動態指令數（`instret`）：

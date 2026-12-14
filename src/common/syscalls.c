@@ -1,6 +1,7 @@
 // syscalls.c — bare-metal 執行期支援：HTIF 輸出、printf、exit、memcpy/memset
 //
 // 透過 Spike 的 HTIF（tohost/fromhost）把字串交給主機印出，完全不依賴 pk / newlib。
+// 加 -DWALLY 編譯時改用 HTIF console putchar，給 CV-Wally 的 RTL testbench 使用（期末 P3）。
 // printf 只支援整數格式（%d %i %u %x %s %c %%，可加 l / ll），確保不會引入浮點指令。
 #include <stdarg.h>
 #include <stddef.h>
@@ -11,6 +12,7 @@ volatile uint64_t fromhost __attribute__((section(".tohost"), aligned(64)));
 
 #define SYS_write 64
 
+#ifndef WALLY
 static uint64_t htif_syscall(uint64_t n, uint64_t a0, uint64_t a1, uint64_t a2) {
     static volatile uint64_t magic_mem[8] __attribute__((aligned(64)));
     magic_mem[0] = n;
@@ -24,6 +26,7 @@ static uint64_t htif_syscall(uint64_t n, uint64_t a0, uint64_t a1, uint64_t a2) 
     __sync_synchronize();
     return magic_mem[0];
 }
+#endif
 
 __attribute__((noreturn)) void exit(int code) {
     tohost = ((uint64_t)code << 1) | 1;
@@ -36,7 +39,16 @@ static size_t olen;
 
 static void flush(void) {
     if (olen) {
+#ifdef WALLY
+        // [期末 P3] CV-Wally 的 testbench 不支援 HTIF 系統呼叫（SYS_write），
+        // 但支援 HTIF console putchar：寫入 tohost 的值若高 16 位元是 0x0101
+        // （device 1、command 1），testbench 就把最低 8 位元當成一個字元印出。
+        // testbench 不會回寫 fromhost，所以不等待，一次寫一個字元。
+        for (size_t i = 0; i < olen; i++)
+            tohost = (0x0101ULL << 48) | (uint8_t)obuf[i];
+#else
         htif_syscall(SYS_write, 1, (uint64_t)(uintptr_t)obuf, olen);
+#endif
         olen = 0;
     }
 }

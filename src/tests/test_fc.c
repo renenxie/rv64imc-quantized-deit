@@ -24,9 +24,13 @@ int main(void) {
         .quant_mult = t_qm, .shift = t_shift,
     };
 
+    // [期末 P3] 加量 cycle：Spike 上 cycle == instret（CPI = 1），
+    // CV-Wally RTL 上才是真正的 cycle 數。instret 的量法與期中相同。
+    uint64_t c0 = rdcycle();
     uint64_t i0 = rdinstret();
     KERNEL(&p, t_in, t_w, t_bias, out_buf);
     uint64_t i1 = rdinstret();
+    uint64_t c1 = rdcycle();
 
     int errors = 0;
     for (int i = 0; i < T_M * T_N; i++) {
@@ -39,13 +43,16 @@ int main(void) {
     }
 
     uint64_t insts = i1 - i0;
+    uint64_t cycles = c1 - c0;
     uint64_t macs = (uint64_t)T_M * T_K * T_N;
     uint64_t outs = (uint64_t)T_M * T_N;
     // 不用浮點：以 x1000 定點印出比值
     printf("RESULT kernel=%s M=%d K=%d N=%d insts=%lu macs=%lu "
-           "mac_per_inst_x1000=%lu inst_per_out=%lu status=%s errors=%d\n",
+           "mac_per_inst_x1000=%lu inst_per_out=%lu cycles=%lu cpi_x1000=%lu "
+           "status=%s errors=%d\n",
            STR(KERNEL), T_M, T_K, T_N, (unsigned long)insts, (unsigned long)macs,
            (unsigned long)(macs * 1000 / insts), (unsigned long)(insts / outs),
+           (unsigned long)cycles, (unsigned long)(cycles * 1000 / insts),
            errors ? "FAIL" : "PASS", errors);
     return errors ? 1 : 0;
 }

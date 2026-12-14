@@ -2,6 +2,7 @@
 #
 #   make test          # FC + 其他運算，全部測試
 #   make test-fc       # 只測 FC（KERNEL=qfc_b0 / qfc_b1 / qfc_x1 / qfc_x2）
+#   make wally-fc      # 期末 P3：編譯 CV-Wally RTL 用的 FC 測試（在 ic30 用 scripts/run_wally.sh 執行）
 #   make test-xqmac    # 自訂指令 qmac8 / qmac4 / qdot8 的驗證測試（directed + random）
 #   make test-xrqnt    # 自訂指令 rqd / rqs / rqdm / rqsm（requant，X2）的驗證測試
 #   make test-ops      # 只測 GELU / add / softmax / layernorm / attention matmul
@@ -39,7 +40,7 @@ SPIKE_X1     := $(abspath spike/build/spike)
 SPIKE_X1_CMD := $(SPIKE_X1) --extlib=$(abspath spike/build/libcustomext.so) --isa=$(SPIKE_ISA)_xqmac
 SPIKE_X2_CMD := $(SPIKE_X1) --extlib=$(abspath spike/build/libcustomext.so) --isa=$(SPIKE_ISA)_xqmac_xrqnt
 
-.PHONY: all test test-fc test-ops test-xqmac test-xrqnt imix imix-op size nofp clean
+.PHONY: all test test-fc wally-fc test-ops test-xqmac test-xrqnt imix imix-op size nofp clean
 .SECONDARY:   # 保留產生的測試資料 header，不要讓 make 自動刪掉
 .SECONDEXPANSION:
 
@@ -80,6 +81,24 @@ test-fc: $(FC_ELFS)
 	  echo "== $$e"; \
 	  $(FC_SPIKE) $$e | tee -a results/fc_$(KERNEL).txt | grep -E 'RESULT|mismatch'; \
 	done
+
+# ----------------------------------------------------------------------
+# 期末 P3：CV-Wally RTL 版 FC 測試
+#   同一份原始碼加 -DWALLY：只差在印字改用 HTIF console putchar（見 syscalls.c），
+#   kernel 與量測程式完全相同，所以 instret 應與 Spike 一致。
+#   make wally-fc KERNEL=qfc_b0   → build/wally/test_fc_<案例>_<kernel>.elf
+#   在 ic30 執行：bash scripts/run_wally.sh qfc_b0
+# ----------------------------------------------------------------------
+WALLY_BUILD   := $(BUILD)/wally
+WALLY_FC_ELFS := $(foreach c,$(CASES),$(WALLY_BUILD)/test_fc_$(c)_$(KERNEL).elf)
+
+$(WALLY_BUILD):
+	mkdir -p $@
+
+$(WALLY_BUILD)/test_fc_%_$(KERNEL).elf: src/tests/test_fc.c $(KSRC) $(BUILD)/fc_%.h $(DEPS) | $(WALLY_BUILD)
+	$(CC) $(CFLAGS) -DWALLY -DTEST_DATA='"fc_$*.h"' -DKERNEL=$(KERNEL) $(RT) src/tests/test_fc.c $(KSRC) $(LDFLAGS) -o $@
+
+wally-fc: $(WALLY_FC_ELFS)
 
 # ======================================================================
 # 其他運算：案例名稱 → (運算種類, 產生器參數)

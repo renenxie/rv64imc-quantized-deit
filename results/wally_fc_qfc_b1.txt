@@ -1,0 +1,10 @@
+# CV-Wally RTL（config=rv64imc, VCS）2026-12-14 23:14:04  cases: small relu deit_fc1 deit_qkv
+RESULT kernel=qfc_b1 M=4 K=40 N=12 insts=12207 macs=1920 mac_per_inst_x1000=157 inst_per_out=254 cycles=13649 cpi_x1000=1118 status=PASS errors=0
+/users/student/mr114/jehsieh26/rv64imc-quantized-deit/build/wally/test_fc_small_qfc_b1.elf succeeded.  Brilliant!!!
+RESULT kernel=qfc_b1 M=3 K=67 N=9 insts=13265 macs=1809 mac_per_inst_x1000=136 inst_per_out=491 cycles=15092 cpi_x1000=1137 status=PASS errors=0
+/users/student/mr114/jehsieh26/rv64imc-quantized-deit/build/wally/test_fc_relu_qfc_b1.elf succeeded.  Brilliant!!!
+RESULT kernel=qfc_b1 M=16 K=192 N=768 insts=10390053 macs=2359296 mac_per_inst_x1000=227 inst_per_out=845 cycles=11109634 cpi_x1000=1069 status=PASS errors=0
+/users/student/mr114/jehsieh26/rv64imc-quantized-deit/build/wally/test_fc_deit_fc1_qfc_b1.elf succeeded.  Brilliant!!!
+RESULT kernel=qfc_b1 M=16 K=192 N=576 insts=7792645 macs=1769472 mac_per_inst_x1000=227 inst_per_out=845 cycles=8231172 cpi_x1000=1056 status=PASS errors=0
+/users/student/mr114/jehsieh26/rv64imc-quantized-deit/build/wally/test_fc_deit_qkv_qfc_b1.elf succeeded.  Brilliant!!!
+# 模擬總時間 821 秒

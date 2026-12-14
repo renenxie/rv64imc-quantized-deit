@@ -1,0 +1,52 @@
+From 32597493b207db5384d7d3126c2e45ef0fb6d003 Mon Sep 17 00:00:00 2001
+From: Jen-En Hsieh <eric4399@gmail.com>
+Date: Mon, 14 Dec 2026 22:05:34 +0800
+Subject: [PATCH] Testbench: optional +PROGRESS=N progress report
+ (mcycle/minstret every N cycles)
+
+---
+ testbench/testbench.sv | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/testbench/testbench.sv b/testbench/testbench.sv
+index 20707e293..36ac45397 100644
+--- a/testbench/testbench.sv
++++ b/testbench/testbench.sv
+@@ -75,6 +75,7 @@ module testbench;
+   // Variables that can be overwritten with $value$plusargs at start of simulation
+   string       TEST, ElfFile, ElfList, sim_log_prefix;
+   integer      INSTR_LIMIT;
++  integer      PROGRESS;      // [ee6455] +PROGRESS=N: print mcycle/minstret every N cycles (0 = off)
+   string       UART_LOG_FILE;
+   integer      UART_LOG;
+ 
+@@ -145,6 +146,8 @@ module testbench;
+       ElfFile = "none";
+     if (!$value$plusargs("INSTR_LIMIT=%d", INSTR_LIMIT))
+       INSTR_LIMIT = 0;
++    if (!$value$plusargs("PROGRESS=%d", PROGRESS))
++      PROGRESS = 0;
+     // Check if sim_log_prefix is passed as a command-line argument
+     if (!$value$plusargs("sim_log_prefix=%s", sim_log_prefix)) begin
+         sim_log_prefix = "";  // Assign default value if not passed
+@@ -702,6 +705,17 @@ module testbench;
+     end
+   end
+ 
++  // [ee6455] Progress report for long simulations (e.g. a full DNN inference taking days):
++  // with +PROGRESS=N, print mcycle and minstret every N cycles so a run can be checked while alive.
++  if (P.ZICSR_SUPPORTED) begin : progress
++    logic [63:0] ProgCycle, ProgInstret;
++    assign ProgCycle   = 64'(testbench.dut.core.priv.priv.csr.counters.HPMCOUNTER_REGW[0]);
++    assign ProgInstret = 64'(testbench.dut.core.priv.priv.csr.counters.HPMCOUNTER_REGW[2]);
++    always @(posedge clk)
++      if (PROGRESS > 0 && ProgCycle != 0 && ProgCycle % 64'(PROGRESS) == 0)
++        $display("[progress] mcycle=%0d minstret=%0d", ProgCycle, ProgInstret);
++  end
++
+ // RVVI trace for functional coverage and lockstep
+ `ifdef ENABLE_RVVI_TRACE
+   rvviTrace #(.XLEN(P.XLEN), .FLEN(P.FLEN)) rvvi();
+-- 
+2.43.0
+

@@ -3,6 +3,7 @@
 // LiteRT Micro 是 C++，會用到 newlib 的 vfprintf、memcpy 等函式；
 // newlib 底層需要 _write、_exit、_sbrk 等「系統呼叫」，這裡用 Spike 的 HTIF 實作。
 // （與 src/common/syscalls.c 相同的 HTIF 機制，但不自己實作 printf，改用 newlib 的。）
+// 加 -DWALLY（make WALLY=1）時，_write 改用 HTIF console putchar，給 CV-Wally 的 RTL testbench 使用。
 #include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -13,6 +14,7 @@ volatile uint64_t fromhost __attribute__((section(".tohost"), aligned(64)));
 
 #define SYS_write 64
 
+#ifndef WALLY
 static uint64_t htif_syscall(uint64_t n, uint64_t a0, uint64_t a1, uint64_t a2) {
     static volatile uint64_t magic_mem[8] __attribute__((aligned(64)));
     magic_mem[0] = n;
@@ -26,10 +28,20 @@ static uint64_t htif_syscall(uint64_t n, uint64_t a0, uint64_t a1, uint64_t a2) 
     __sync_synchronize();
     return magic_mem[0];
 }
+#endif
 
 int _write(int fd, const void *buf, size_t len) {
     (void)fd;  // stdout 與 stderr 都送到主機的標準輸出
+#ifdef WALLY
+    // [期末] CV-Wally 的 testbench 不支援 HTIF 系統呼叫，改用 HTIF console putchar：
+    // 寫入 tohost 的值高 16 位元為 0x0101（device 1、command 1）時，testbench 印出最低 8 位元。
+    // testbench 不回寫 fromhost，所以不等待（與 src/common/syscalls.c 相同）。
+    const unsigned char *p = (const unsigned char *)buf;
+    for (size_t i = 0; i < len; i++)
+        tohost = (0x0101ULL << 48) | p[i];
+#else
     htif_syscall(SYS_write, 1, (uint64_t)(uintptr_t)buf, len);
+#endif
     return (int)len;
 }
 

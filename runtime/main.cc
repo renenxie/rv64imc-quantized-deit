@@ -32,6 +32,13 @@ static inline uint64_t rdinstret() {
   return x;
 }
 
+// [期末] cycle 計數器：Spike 上與 instret 相同（CPI = 1），CV-Wally RTL 上是實際的 cycle 數
+static inline uint64_t rdcycle() {
+  uint64_t x;
+  __asm__ volatile("rdcycle %0" : "=r"(x));
+  return x;
+}
+
 #ifdef PROFILE
 // 以 instret 為計數的 profiler：記錄每個運算（依執行順序）花了多少條指令。
 // LiteRT Micro 內建的 MicroProfiler 用 32 位元累加，整個 DeiT 會溢位，所以自己寫一個 64 位元版本。
@@ -149,12 +156,14 @@ int main() {
   }
   memcpy(in->data.int8, g_input, in_bytes);
 
-  uint64_t i0 = 0, i1 = 0, p0 = 0, p1 = 0;
+  uint64_t i0 = 0, i1 = 0, p0 = 0, p1 = 0, c0 = 0, c1 = 0;
   TfLiteStatus st = kTfLiteOk;
   if (g_do_invoke) {
+    c0 = rdcycle();
     i0 = rdinstret(), p0 = g_fp_calls;
     st = interpreter.Invoke();
     i1 = rdinstret(), p1 = g_fp_calls;
+    c1 = rdcycle();
   }
   if (st != kTfLiteOk) {
     printf("Invoke 失敗\n");
@@ -211,9 +220,13 @@ int main() {
   // [X1] GEMM 因為對齊 / K 不是 8 的倍數而走回 B1 版本的次數（kernels/gemm_x1.h）
   printf("X1 GEMM 走回 B1 版本的呼叫次數：%lu\n", g_x1_fallback_calls);
 #endif
-  printf("RESULT model=deit_tiny_int8 invoke_insts=%lu fp_calls_in_invoke=%lu fp_calls_total=%lu "
+  const uint64_t n_insts = i1 - i0, n_cycles = c1 - c0;
+  printf("RESULT model=deit_tiny_int8 invoke_insts=%lu invoke_cycles=%lu cpi_x1000=%lu "
+         "fp_calls_in_invoke=%lu fp_calls_total=%lu "
          "top1=%d golden_top1=%d mismatches=%d maxdiff=%d status=%s\n",
-         (unsigned long)(i1 - i0), (unsigned long)(p1 - p0), (unsigned long)fp_total, top, gtop,
+         (unsigned long)n_insts, (unsigned long)n_cycles,
+         (unsigned long)(n_insts ? n_cycles * 1000 / n_insts : 0),
+         (unsigned long)(p1 - p0), (unsigned long)fp_total, top, gtop,
          mismatch, maxdiff, pass ? "PASS" : "FAIL");
   return pass ? 0 : 1;
 }

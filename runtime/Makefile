@@ -23,6 +23,7 @@
 #       VARIANT=x2（X1 + 自訂指令 rqd / rqs 做 requant：kernels/requant_x2.h），執行檔 build/deit_x2.elf
 #         X2_INSN=rqdm：設計比較用（指令只做乘 + 捨入 + 位移，zp 與飽和仍用軟體）
 #   make VARIANT=b1 run / profile / analysis
+#   WALLY=1：CV-Wally RTL 版（見下方說明與 ../scripts/run_wally_full.sh）
 
 CC      := riscv-none-elf-gcc
 CXX     := riscv-none-elf-g++
@@ -89,7 +90,14 @@ endif
 # 結果檔名用的版本名稱（X1 的設計比較版本另外加上指令名稱）
 RES_TAG := $(VARIANT)$(if $(filter x1,$(VARIANT)),$(if $(filter qmac8,$(X1_INSN)),,_$(X1_INSN)))$(if $(filter x2,$(VARIANT)),$(if $(filter rqd,$(X2_INSN)),,_$(X2_INSN)))
 VAR_LABEL := $(if $(filter b0,$(VARIANT)),LiteRT Micro 原始 reference kernel,$(if $(filter b1,$(VARIANT)),軟體優化 kernel,$(if $(filter x1,$(VARIANT)),B1 + 自訂指令 $(X1_INSN),X1 + 自訂指令 $(X2_INSN))))
-OBJ     := $(BUILD)/obj-p$(OFFLINE)$(VAR_TAG)
+# CV-Wally（期末）：WALLY=1 → 加 -DWALLY（bsp/newlib_stubs.c 的印字改用 HTIF console putchar），
+# 目的檔與執行檔另外加上 _wally，與 Spike 版分開。在 ic30 用 scripts/run_wally_full.sh 執行。
+WALLY ?= 0
+ifeq ($(WALLY),1)
+  WALLY_DEFS := -DWALLY
+  WALLY_TAG  := _wally
+endif
+OBJ     := $(BUILD)/obj-p$(OFFLINE)$(VAR_TAG)$(WALLY_TAG)
 ifeq ($(OFFLINE),2)
   ELF_SUFFIX := $(VAR_TAG)
 else ifeq ($(OFFLINE),3)
@@ -97,13 +105,14 @@ else ifeq ($(OFFLINE),3)
 else
   ELF_SUFFIX := $(VAR_TAG)_float
 endif
+ELF_SUFFIX := $(ELF_SUFFIX)$(WALLY_TAG)
 ELF     := $(BUILD)/deit$(ELF_SUFFIX).elf
 
 TFLM    := tflm
 INCLUDES := -I. -I$(TFLM) -I$(TFLM)/third_party/flatbuffers/include -I$(TFLM)/third_party/gemmlowp \
             -I$(TFLM)/third_party/ruy -I$(TFLM)/third_party/kissfft
 DEFS    := -DTF_LITE_STATIC_MEMORY -DTF_LITE_DISABLE_X86_NEON -DNDEBUG
-COMMON  := -march=$(ARCH) -mabi=$(ABI) -mcmodel=medany $(OPT) -ffunction-sections -fdata-sections
+COMMON  := -march=$(ARCH) -mabi=$(ABI) -mcmodel=medany $(OPT) -ffunction-sections -fdata-sections $(WALLY_DEFS)
 CXXFLAGS := $(COMMON) $(DEFS) $(VAR_DEFS) -DTFLM_OFFLINE_PARAMS=$(OFFLINE) -std=c++17 -fno-exceptions -fno-rtti \
             -fno-threadsafe-statics -fno-unwind-tables -fno-asynchronous-unwind-tables \
             -Wno-unused-parameter -Wno-unused-function -MMD -MP $(INCLUDES)

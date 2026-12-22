@@ -1,0 +1,7 @@
+# CV-Wally RTL Xrqnt 驗證（config=rv64imc_xqmac_xrqnt, sim=vcs）2026-12-23 00:24:19
+directed: PASS (0 errors)
+hazards: 12 sequences x 202 operand sets: PASS (0 errors)
+random: 20000 cases x 4 instructions: PASS (0 errors)
+timing: 64 independent rqd: 71 insts / 73 cycles; 64 x (rqd -> sb): 136 insts / 202 cycles
+RESULT test=xrqnt_rtl status=PASS errors=0
+/users/student/mr114/jehsieh26/rv64imc-quantized-deit/build/wally/test_xrqnt_rtl.elf succeeded.  Brilliant!!!

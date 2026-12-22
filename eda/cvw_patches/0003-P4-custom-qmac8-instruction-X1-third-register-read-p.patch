@@ -1,0 +1,401 @@
+From 4652c6ab239be315cfb1187463be5ab51169a5c4 Mon Sep 17 00:00:00 2001
+From: Jen-En Hsieh <eric4399@gmail.com>
+Date: Tue, 22 Dec 2026 23:18:38 +0800
+Subject: [PATCH] P4: custom qmac8 instruction (X1): third register read port,
+ forwarding, packed INT8 MAC unit
+
+qmac8 rd, rs1, rs2 (custom-0, funct3=000, funct7=0000000):
+rd <- rd + sum_{i=0..7} sext8(rs1[i]) * sext8(rs2[i])
+
+- XQMAC_SUPPORTED parameter (0 in every base config); derived configs rv64imc_xqmac and
+  syn_sram_rv64imc_xqmac enable it.  With it off the design is unchanged.
+- regfile: fourth port a4/rd4 reads rd as the accumulator (unused unless XQMAC_SUPPORTED).
+- datapath: R3E pipeline register, ForwardCE forwarding mux, qmac unit beside the ALU in the
+  Execute stage; its result replaces IEUResultE for qmac8.
+- controller: decodes qmac8, pipelines QmacE, generates ForwardCE, and includes rd in MatchDE so
+  load / multiply / CSR results to rd stall a following qmac8.
+- qmac.sv: eight 8x8 signed multipliers, balanced adder tree, 64-bit accumulate.
+---
+ config/derivlist.txt            |  6 +++++
+ config/rv32e/config.vh          |  1 +
+ config/rv32gc/config.vh         |  1 +
+ config/rv32i/config.vh          |  1 +
+ config/rv32imc/config.vh        |  1 +
+ config/rv32imcb/config.vh       |  1 +
+ config/rv64gc/config.vh         |  1 +
+ config/rv64i/config.vh          |  1 +
+ config/shared/parameter-defs.vh |  1 +
+ src/cvw.sv                      |  1 +
+ src/ieu/controller.sv           | 20 ++++++++++++++++-
+ src/ieu/datapath.sv             | 20 +++++++++++++++--
+ src/ieu/ieu.sv                  |  6 +++--
+ src/ieu/qmac.sv                 | 40 +++++++++++++++++++++++++++++++++
+ src/ieu/regfile.sv              |  5 ++++-
+ 15 files changed, 100 insertions(+), 6 deletions(-)
+ create mode 100644 src/ieu/qmac.sv
+
+diff --git a/config/derivlist.txt b/config/derivlist.txt
+index 3e3653c21..9537450e7 100644
+--- a/config/derivlist.txt
++++ b/config/derivlist.txt
+@@ -1733,3 +1733,9 @@ PMP_ENTRIES         32'd0
+ 
+ # Synthesis version: same SRAM trimming as the TA's syn_sram_* configurations
+ deriv syn_sram_rv64imc rv64imc syn_sram_rv32e
++
++# EE6455 term project: RV64IMC + custom qmac8 instruction (X1)
++deriv rv64imc_xqmac rv64imc
++XQMAC_SUPPORTED     1
++
++deriv syn_sram_rv64imc_xqmac rv64imc_xqmac syn_sram_rv32e
+diff --git a/config/rv32e/config.vh b/config/rv32e/config.vh
+index ffaca32fe..7b17399b1 100644
+--- a/config/rv32e/config.vh
++++ b/config/rv32e/config.vh
+@@ -29,6 +29,7 @@ localparam logic ZIFENCEI_SUPPORTED = 0; // Instruction-Fetch fence
+ localparam logic ZICSR_SUPPORTED    = 0; // CSR Instructions
+ localparam logic ZICCLSM_SUPPORTED  = 0; // Misaligned loads/stores
+ localparam logic ZICOND_SUPPORTED   = 0; // Integer conditional operations
++localparam logic XQMAC_SUPPORTED    = 0; // [ee6455] custom packed INT8 MAC (qmac8)
+ 
+ // Multiplication & division extensions
+ // M implies (and in the configuration file requires) Zmmul
+diff --git a/config/rv32gc/config.vh b/config/rv32gc/config.vh
+index 3f8286904..fc9d357ca 100644
+--- a/config/rv32gc/config.vh
++++ b/config/rv32gc/config.vh
+@@ -29,6 +29,7 @@ localparam logic ZIFENCEI_SUPPORTED = 1; // Instruction-Fetch fence
+ localparam logic ZICSR_SUPPORTED    = 1; // CSR Instructions
+ localparam logic ZICCLSM_SUPPORTED  = 0; // Misaligned loads/stores
+ localparam logic ZICOND_SUPPORTED   = 1; // Integer conditional operations
++localparam logic XQMAC_SUPPORTED    = 0; // [ee6455] custom packed INT8 MAC (qmac8)
+ 
+ // Multiplication & division extensions
+ // M implies (and in the configuration file requires) Zmmul
+diff --git a/config/rv32i/config.vh b/config/rv32i/config.vh
+index e49d3e546..f47a5eebc 100644
+--- a/config/rv32i/config.vh
++++ b/config/rv32i/config.vh
+@@ -29,6 +29,7 @@ localparam logic ZIFENCEI_SUPPORTED = 0; // Instruction-Fetch fence
+ localparam logic ZICSR_SUPPORTED    = 0; // CSR Instructions
+ localparam logic ZICCLSM_SUPPORTED  = 0; // Misaligned loads/stores
+ localparam logic ZICOND_SUPPORTED   = 0; // Integer conditional operations
++localparam logic XQMAC_SUPPORTED    = 0; // [ee6455] custom packed INT8 MAC (qmac8)
+ 
+ // Multiplication & division extensions
+ // M implies (and in the configuration file requires) Zmmul
+diff --git a/config/rv32imc/config.vh b/config/rv32imc/config.vh
+index 7224b15a4..9d4d1157e 100644
+--- a/config/rv32imc/config.vh
++++ b/config/rv32imc/config.vh
+@@ -29,6 +29,7 @@ localparam logic ZIFENCEI_SUPPORTED = 0; // Instruction-Fetch fence
+ localparam logic ZICSR_SUPPORTED    = 1; // CSR Instructions
+ localparam logic ZICCLSM_SUPPORTED  = 0; // Misaligned loads/stores
+ localparam logic ZICOND_SUPPORTED   = 0; // Integer conditional operations
++localparam logic XQMAC_SUPPORTED    = 0; // [ee6455] custom packed INT8 MAC (qmac8)
+ 
+ // Multiplication & division extensions
+ // M implies (and in the configuration file requires) Zmmul
+diff --git a/config/rv32imcb/config.vh b/config/rv32imcb/config.vh
+index d86667d82..817bed0d0 100644
+--- a/config/rv32imcb/config.vh
++++ b/config/rv32imcb/config.vh
+@@ -31,6 +31,7 @@ localparam logic ZIFENCEI_SUPPORTED = 0; // Instruction-Fetch fence
+ localparam logic ZICSR_SUPPORTED    = 1; // CSR Instructions
+ localparam logic ZICCLSM_SUPPORTED  = 0; // Misaligned loads/stores
+ localparam logic ZICOND_SUPPORTED   = 0; // Integer conditional operations
++localparam logic XQMAC_SUPPORTED    = 0; // [ee6455] custom packed INT8 MAC (qmac8)
+ 
+ // Multiplication & division extensions
+ // M implies (and in the configuration file requires) Zmmul
+diff --git a/config/rv64gc/config.vh b/config/rv64gc/config.vh
+index 8cab74a82..84a54857b 100644
+--- a/config/rv64gc/config.vh
++++ b/config/rv64gc/config.vh
+@@ -29,6 +29,7 @@ localparam logic ZIFENCEI_SUPPORTED = 1; // Instruction-Fetch fence
+ localparam logic ZICSR_SUPPORTED    = 1; // CSR Instructions
+ localparam logic ZICCLSM_SUPPORTED  = 1; // Misaligned loads/stores
+ localparam logic ZICOND_SUPPORTED   = 1; // Integer conditional operations
++localparam logic XQMAC_SUPPORTED    = 0; // [ee6455] custom packed INT8 MAC (qmac8)
+ 
+ // Multiplication & division extensions
+ // M implies (and in the configuration file requires) Zmmul
+diff --git a/config/rv64i/config.vh b/config/rv64i/config.vh
+index 053138e18..d6ac5cec0 100644
+--- a/config/rv64i/config.vh
++++ b/config/rv64i/config.vh
+@@ -29,6 +29,7 @@ localparam logic ZIFENCEI_SUPPORTED = 0; // Instruction-Fetch fence
+ localparam logic ZICSR_SUPPORTED    = 0; // CSR Instructions
+ localparam logic ZICCLSM_SUPPORTED  = 0; // Misaligned loads/stores
+ localparam logic ZICOND_SUPPORTED   = 0; // Integer conditional operations
++localparam logic XQMAC_SUPPORTED    = 0; // [ee6455] custom packed INT8 MAC (qmac8)
+ 
+ // Multiplication & division extensions
+ // M implies (and in the configuration file requires) Zmmul
+diff --git a/config/shared/parameter-defs.vh b/config/shared/parameter-defs.vh
+index e50591863..6d3f63261 100644
+--- a/config/shared/parameter-defs.vh
++++ b/config/shared/parameter-defs.vh
+@@ -30,6 +30,7 @@ localparam cvw_t P = '{
+   ZICBOP_SUPPORTED :     ZICBOP_SUPPORTED,
+   ZICCLSM_SUPPORTED :    ZICCLSM_SUPPORTED,
+   ZICOND_SUPPORTED :     ZICOND_SUPPORTED,
++  XQMAC_SUPPORTED :      XQMAC_SUPPORTED,
+   SVPBMT_SUPPORTED :     SVPBMT_SUPPORTED,
+   SVNAPOT_SUPPORTED :    SVNAPOT_SUPPORTED,
+   SVINVAL_SUPPORTED :    SVINVAL_SUPPORTED,
+diff --git a/src/cvw.sv b/src/cvw.sv
+index 4c4e4824e..ec54b05a1 100644
+--- a/src/cvw.sv
++++ b/src/cvw.sv
+@@ -107,6 +107,7 @@ typedef struct packed {
+   logic         ZICBOP_SUPPORTED;
+   logic         ZICCLSM_SUPPORTED;
+   logic         ZICOND_SUPPORTED;
++  logic         XQMAC_SUPPORTED;        // [ee6455] custom packed INT8 MAC (qmac8)
+   logic         ZAAMO_SUPPORTED;
+   logic         ZALRSC_SUPPORTED;
+ 
+diff --git a/src/ieu/controller.sv b/src/ieu/controller.sv
+index 960c94ad5..df0ab8044 100644
+--- a/src/ieu/controller.sv
++++ b/src/ieu/controller.sv
+@@ -59,6 +59,8 @@ module controller import cvw::*; #(parameter cvw_t P) (
+   output logic        IFUPrefetchE,            // instruction prefetch
+   output logic        LSUPrefetchM,            // data prefetch
+   output logic [1:0]  ForwardAE, ForwardBE,    // Select signals for forwarding multiplexers
++  output logic [1:0]  ForwardCE,               // [ee6455] select signal for the qmac8 accumulator forwarding mux
++  output logic        QmacE,                   // [ee6455] qmac8 instruction in Execute stage
+   // Memory stage control signals
+   input  logic        StallM, FlushM,          // Stall, flush Memory stage
+   output logic [1:0]  MemRWE,                  // Mem read/write: MemRWE[1] = 1 for read, MemRWE[0] = 1 for write
+@@ -151,6 +153,7 @@ module controller import cvw::*; #(parameter cvw_t P) (
+   logic        FCvtIntStallD, MDUStallD, CSRRdStallD; // Stall due to fcvt to integer, multiply/divide, CSR read
+   logic        FunctCZeroD;                    // Funct7 and Funct3 indicate czero.* (not including Op check)
+   logic        BUW64D;                         // Indicates if it is a .uw type B instruction in Decode Stage
++  logic        QmacFunctD, QmacD;              // [ee6455] qmac8 encoding / qmac8 instruction in Decode stage
+ 
+   // Extract fields
+   assign OpD     = InstrD[6:0];
+@@ -233,6 +236,9 @@ module controller import cvw::*; #(parameter cvw_t P) (
+     assign IWValidFunct3D = 1'b1;
+   end
+ 
++  // [ee6455] qmac8 rd, rs1, rs2: custom-0 opcode (0001011), funct3 = 000, funct7 = 0000000
++  assign QmacFunctD = P.XQMAC_SUPPORTED & (P.XLEN == 64) & (Funct3D == 3'b000) & (Funct7D == 7'b0000000);
++
+   // Main Instruction Decoder
+   /* verilator lint_off CASEINCOMPLETE */
+   always_comb begin
+@@ -251,6 +257,8 @@ module controller import cvw::*; #(parameter cvw_t P) (
+                   end else if (CMOFunctD) begin // exclusion-tag: cmo-decode
+                       ControlsD = `CTRLW'b0_101_01_00_000_0_0_0_0_0_0_0_0_0_00_1_0; // CMO Instruction
+                   end
++      7'b0001011: if (QmacFunctD) // [ee6455] qmac8: R-type register write; result selected in the datapath
++                      ControlsD = `CTRLW'b1_000_00_00_000_0_0_0_0_0_0_0_0_0_00_0_0;
+       7'b0010011: if (IFunctD)
+                       ControlsD = `CTRLW'b1_000_01_00_000_0_1_0_0_0_0_0_0_0_00_0_0; // I-type ALU
+       7'b0010111:     ControlsD = `CTRLW'b1_100_11_00_000_0_0_0_0_0_0_0_0_0_00_0_0; // auipc
+@@ -300,6 +308,8 @@ module controller import cvw::*; #(parameter cvw_t P) (
+           ResultSrcD, BranchD, ALUOpD, JumpD, ALUResultSrcD, BaseW64D, CSRReadD,
+           PrivilegedD, FenceXD, MDUD, AtomicD, CMOD, unused} = IllegalIEUFPUInstrD ? '0 : ControlsD;
+ 
++  assign QmacD = QmacFunctD & (OpD == 7'b0001011) & ~IllegalIEUFPUInstrD; // [ee6455]
++
+   assign CSRZeroSrcD = (Rs1D == 0);                                     // Is a CSR instruction using zero as the source?
+   assign CSRWriteD = CSRReadD & !(CSRZeroSrcD & InstrD[13]);            // Don't write if setting or clearing zeros
+   assign SFenceVmaD = PrivilegedD & (InstrD[31:25] == 7'b0001001);
+@@ -423,6 +433,7 @@ module controller import cvw::*; #(parameter cvw_t P) (
+   flopenrc #(5)  Rs1EReg(clk, reset, FlushE, ~StallE, Rs1D, Rs1E);
+   flopenrc #(5)  Rs2EReg(clk, reset, FlushE, ~StallE, Rs2D, Rs2E);
+   flopenrc #(5)  RdEReg(clk, reset, FlushE, ~StallE, RdD, RdE);
++  flopenrc #(1)  QmacEReg(clk, reset, FlushE, ~StallE, QmacD, QmacE); // [ee6455]
+ 
+   // Branch Logic
+   //  The comparator handles both signed and unsigned branches using BranchSignedE
+@@ -459,6 +470,7 @@ module controller import cvw::*; #(parameter cvw_t P) (
+   always_comb begin
+     ForwardAE = 2'b00;
+     ForwardBE = 2'b00;
++    ForwardCE = 2'b00;
+     if (Rs1E != 5'b0)
+       if      ((Rs1E == RdM) & RegWriteM) ForwardAE = 2'b10;
+       else if ((Rs1E == RdW) & RegWriteW) ForwardAE = 2'b01;
+@@ -466,11 +478,17 @@ module controller import cvw::*; #(parameter cvw_t P) (
+     if (Rs2E != 5'b0)
+       if      ((Rs2E == RdM) & RegWriteM) ForwardBE = 2'b10;
+       else if ((Rs2E == RdW) & RegWriteW) ForwardBE = 2'b01;
++
++    // [ee6455] qmac8 also reads rd (the accumulator)
++    if (QmacE & (RdE != 5'b0))
++      if      ((RdE == RdM) & RegWriteM) ForwardCE = 2'b10;
++      else if ((RdE == RdW) & RegWriteW) ForwardCE = 2'b01;
+   end
+ 
+   // Stall on dependent operations that finish in Mem Stage and can't bypass in time
+   // Structural hazard causes stall if any of these events occur
+-  assign MatchDE = ((Rs1D == RdE) | (Rs2D == RdE)) & (RdE != 5'b0); // Decode-stage instruction source depends on result from execute stage instruction
++  // [ee6455] a qmac8 in Decode also reads its rd, so it must wait for a load / multiply / CSR result to that register
++  assign MatchDE = ((Rs1D == RdE) | (Rs2D == RdE) | (QmacD & (RdD == RdE))) & (RdE != 5'b0); // Decode-stage instruction source depends on result from execute stage instruction
+   assign LoadStallD = (MemReadE | SCE) & MatchDE;
+   assign StoreStallD = MemRWD[1] & MemRWE[0];   // Store or AMO followed by load or AMO
+   assign CSRRdStallD = CSRReadE & MatchDE;
+diff --git a/src/ieu/datapath.sv b/src/ieu/datapath.sv
+index 35ffc14d5..48c60f7fe 100644
+--- a/src/ieu/datapath.sv
++++ b/src/ieu/datapath.sv
+@@ -29,6 +29,8 @@ module datapath import cvw::*; #(parameter cvw_t P) (
+   input  logic [6:0]        Funct7E,                 // Funct7 field of instruction in Execute stage
+   input  logic              StallE, FlushE,          // Stall, flush Execute stage
+   input  logic [1:0]        ForwardAE, ForwardBE,    // Forward ALU operands from later stages
++  input  logic [1:0]        ForwardCE,               // [ee6455] forward the qmac8 accumulator (rd) from later stages
++  input  logic              QmacE,                   // [ee6455] qmac8 instruction in Execute stage
+   input  logic              W64E, UW64E,             // W64/.uw-type instruction
+   input  logic              SubArithE,               // Subtraction or arithmetic shift
+   input  logic              ALUSrcAE, ALUSrcBE,      // ALU operands
+@@ -65,12 +67,14 @@ module datapath import cvw::*; #(parameter cvw_t P) (
+ 
+   // Decode stage signals
+   logic [P.XLEN-1:0] R1D, R2D;                       // Read data from Rs1 (RD1), Rs2 (RD2)
++  logic [P.XLEN-1:0] R3D;                            // [ee6455] read data from rd (qmac8 accumulator)
+   logic [P.XLEN-1:0] ImmExtD;                        // Extended immediate in Decode stage
+   // Execute stage signals
+   logic [P.XLEN-1:0] R1E, R2E;                       // Source operands read from register file
+   logic [P.XLEN-1:0] ImmExtE;                        // Extended immediate in Execute stage
+   logic [P.XLEN-1:0] SrcAE, SrcBE;                   // ALU operands
+   logic [P.XLEN-1:0] ALUResultE, AltResultE, IEUResultE; // ALU result, Alternative result (ImmExtE or PC+4), result of execution stage
++  logic [P.XLEN-1:0] BaseResultE;                    // [ee6455] IEU result before the qmac8 result mux
+   logic [P.XLEN-1:0] IEUAdrRawE;                     // ALU sum before clearing bit 0 of a jump target
+   // Memory stage signals
+   logic [P.XLEN-1:0] IEUResultM;                     // Result from execution stage
+@@ -83,7 +87,7 @@ module datapath import cvw::*; #(parameter cvw_t P) (
+   logic [P.XLEN-1:0] MulDivResultW;                  // Multiply always comes from MDU.  Divide could come from MDU or FPU (when using fdivsqrt for integer division)
+ 
+   // Decode stage
+-  regfile #(P.XLEN, P.E_SUPPORTED, P.LATCH_BASED_REGISTERFILE) regf(clk, reset, RegWriteW, Rs1D, Rs2D, RdW, ResultW, R1D, R2D);
++  regfile #(P.XLEN, P.E_SUPPORTED, P.LATCH_BASED_REGISTERFILE) regf(clk, reset, RegWriteW, Rs1D, Rs2D, RdW, InstrD[11:7], ResultW, R1D, R2D, R3D);
+   extend #(P)        ext(.InstrD(InstrD[31:7]), .ImmSrcD, .ImmExtD);
+ 
+   // Execute stage pipeline register and logic
+@@ -101,7 +105,19 @@ module datapath import cvw::*; #(parameter cvw_t P) (
+   // always even, so masking on JumpE alone is sufficient and leaves load/store addresses untouched.
+   assign IEUAdrE = {IEUAdrRawE[P.XLEN-1:1], IEUAdrRawE[0] & ~JumpE};
+   mux2  #(P.XLEN)  altresultmux(ImmExtE, PCLinkE, JumpE, AltResultE);
+-  mux2  #(P.XLEN)  ieuresultmux(ALUResultE, AltResultE, ALUResultSrcE, IEUResultE);
++  mux2  #(P.XLEN)  ieuresultmux(ALUResultE, AltResultE, ALUResultSrcE, BaseResultE);
++
++  // [ee6455] qmac8: third source operand (old rd) through its own pipeline register and forwarding mux,
++  // then the packed INT8 MAC beside the ALU.  Without XQMAC_SUPPORTED none of this exists.
++  if (P.XQMAC_SUPPORTED & P.XLEN == 64) begin : xqmac
++    logic [P.XLEN-1:0] R3E, ForwardedSrcCE, QmacResultE;
++    flopenrc #(P.XLEN) RD3EReg(clk, reset, FlushE, ~StallE, R3D, R3E);
++    mux3  #(P.XLEN)  fcemux(R3E, ResultW, IFResultM, ForwardCE, ForwardedSrcCE);
++    qmac  #(P.XLEN)  qmacunit(.A(ForwardedSrcAE), .B(ForwardedSrcBE), .Acc(ForwardedSrcCE), .Result(QmacResultE));
++    mux2  #(P.XLEN)  qmacresultmux(BaseResultE, QmacResultE, QmacE, IEUResultE);
++  end else begin : xqmac
++    assign IEUResultE = BaseResultE;
++  end
+ 
+   // Memory stage pipeline register
+   flopenrc #(P.XLEN) SrcAMReg(clk, reset, FlushM, ~StallM, SrcAE, SrcAM);
+diff --git a/src/ieu/ieu.sv b/src/ieu/ieu.sv
+index 5da83061a..31cb91e20 100644
+--- a/src/ieu/ieu.sv
++++ b/src/ieu/ieu.sv
+@@ -90,6 +90,8 @@ module ieu import cvw::*; #(parameter cvw_t P) (
+   logic [4:0] Rs1D, Rs2D;
+   logic [4:0] Rs2E;                                           // Source registers
+   logic [1:0] ForwardAE, ForwardBE;                           // Select signals for forwarding multiplexers
++  logic [1:0] ForwardCE;                                      // [ee6455] qmac8 accumulator forwarding select
++  logic       QmacE;                                          // [ee6455] qmac8 in Execute stage
+   logic       RegWriteW;                                      // Register will be written in Writeback stage
+   logic       BranchSignedE;                                  // Branch does signed comparison on operands
+   logic       BMUActiveE;                                     // Bit manipulation instruction being executed
+@@ -103,14 +105,14 @@ module ieu import cvw::*; #(parameter cvw_t P) (
+     .PCSrcE, .ALUSrcAE, .ALUSrcBE, .ALUResultSrcE, .ALUSelectE,
+     .Funct3E, .Funct7E, .IntDivE, .W64E, .UW64E, .SubArithE, .BranchD, .BranchE, .JumpD, .JumpE,
+     .BranchSignedE, .BSelectE, .ZBBSelectE, .BALUControlE, .BMUActiveE, .CZeroE, .MDUActiveE,
+-    .FCvtIntE, .ForwardAE, .ForwardBE, .CMOpM, .IFUPrefetchE, .LSUPrefetchM,
++    .FCvtIntE, .ForwardAE, .ForwardBE, .ForwardCE, .QmacE, .CMOpM, .IFUPrefetchE, .LSUPrefetchM,
+     .StallM, .FlushM, .MemRWE, .MemRWM, .CSRReadM, .CSRWriteM, .PrivilegedM, .AtomicM, .Funct3M,
+     .FlushDCacheM, .InstrValidM, .InstrValidE, .InstrValidD, .FWriteIntM,
+     .StallW, .FlushW, .RegWriteW, .IntDivW, .ResultSrcW, .CSRWriteFenceM, .InvalidateICacheM,
+     .RdW, .RdE, .RdM);
+ 
+   datapath #(P) dp(
+-    .clk, .reset, .ImmSrcD, .InstrD, .Rs1D, .Rs2D, .Rs2E, .StallE, .FlushE, .ForwardAE, .ForwardBE, .W64E, .UW64E, .SubArithE,
++    .clk, .reset, .ImmSrcD, .InstrD, .Rs1D, .Rs2D, .Rs2E, .StallE, .FlushE, .ForwardAE, .ForwardBE, .ForwardCE, .QmacE, .W64E, .UW64E, .SubArithE,
+     .Funct3E, .Funct7E, .ALUSrcAE, .ALUSrcBE, .ALUResultSrcE, .ALUSelectE, .JumpE, .BranchSignedE,
+     .PCE, .PCLinkE, .FlagsE, .IEUAdrE, .ForwardedSrcAE, .ForwardedSrcBE, .BSelectE, .ZBBSelectE, .BALUControlE, .BMUActiveE, .CZeroE,
+     .StallM, .FlushM, .FWriteIntM, .FIntResM, .SrcAM, .WriteDataM, .FCvtIntW,
+diff --git a/src/ieu/qmac.sv b/src/ieu/qmac.sv
+new file mode 100644
+index 000000000..a49392253
+--- /dev/null
++++ b/src/ieu/qmac.sv
+@@ -0,0 +1,40 @@
++///////////////////////////////////////////
++// qmac.sv
++//
++// [ee6455] Packed INT8 multiply-accumulate for the custom qmac8 instruction (X1).
++//
++//   qmac8 rd, rs1, rs2   (custom-0 opcode 0001011, funct3 = 000, funct7 = 0000000)
++//   rd <- rd + sum_{i=0..7} sext8(rs1[8i+7:8i]) * sext8(rs2[8i+7:8i])
++//
++// Purely combinational; it sits in the Execute stage beside the ALU, so the result is forwarded
++// from the Memory stage like any ALU result and back-to-back qmac8s on the same rd do not stall.
++// Each 8x8 signed product fits in 16 bits; the sum of eight fits in 19 bits; the accumulation
++// wraps modulo 2^64 like add.  Matches spike/customext/xqmac.cc in the project repository.
++////////////////////////////////////////////////////////////////////////////////////////////////
++
++module qmac #(parameter XLEN) (
++  input  logic [XLEN-1:0] A, B,       // packed signed bytes (rs1, rs2)
++  input  logic [XLEN-1:0] Acc,        // accumulator (old rd)
++  output logic [XLEN-1:0] Result      // Acc + dot product
++);
++
++  logic signed [15:0] Prod[7:0];      // eight 8x8 signed products
++  logic signed [18:0] ProdX[7:0];     // products sign-extended to the width of the sum
++  logic signed [18:0] Sum01, Sum23, Sum45, Sum67, Sum0123, Sum4567, Dot;
++
++  for (genvar i = 0; i < 8; i++) begin : lanes
++    assign Prod[i]  = $signed(A[8*i +: 8]) * $signed(B[8*i +: 8]);
++    assign ProdX[i] = {{3{Prod[i][15]}}, Prod[i]};
++  end
++
++  // balanced adder tree
++  assign Sum01   = ProdX[0] + ProdX[1];
++  assign Sum23   = ProdX[2] + ProdX[3];
++  assign Sum45   = ProdX[4] + ProdX[5];
++  assign Sum67   = ProdX[6] + ProdX[7];
++  assign Sum0123 = Sum01 + Sum23;
++  assign Sum4567 = Sum45 + Sum67;
++  assign Dot     = Sum0123 + Sum4567;
++
++  assign Result = Acc + {{(XLEN-19){Dot[18]}}, Dot};
++endmodule
+diff --git a/src/ieu/regfile.sv b/src/ieu/regfile.sv
+index fda4839ac..4ba62c1e0 100644
+--- a/src/ieu/regfile.sv
++++ b/src/ieu/regfile.sv
+@@ -20,8 +20,10 @@ module regfile #(parameter XLEN, E_SUPPORTED, LATCH_BASED) (
+   input  logic             clk, reset,
+   input  logic             we3,                 // Write enable
+   input  logic [4:0]       a1, a2, a3,          // Source registers to read (a1, a2), destination register to write (a3)
++  input  logic [4:0]       a4,                  // [ee6455] third read port (rd of qmac8, read as the accumulator)
+   input  logic [XLEN-1:0]  wd3,                 // Write data for port 3
+-  output logic [XLEN-1:0]  rd1, rd2);           // Read data for ports 1, 2
++  output logic [XLEN-1:0]  rd1, rd2,            // Read data for ports 1, 2
++  output logic [XLEN-1:0]  rd4);                // [ee6455] read data for port 4; unused (and removed by synthesis) unless XQMAC_SUPPORTED
+ 
+   localparam NUMREGS = E_SUPPORTED ? 16 : 32;   // only 16 registers in E mode
+ 
+@@ -57,4 +59,5 @@ module regfile #(parameter XLEN, E_SUPPORTED, LATCH_BASED) (
+ 
+   assign rd1 = (a1 != 0) ? rf[a1] : 0;
+   assign rd2 = (a2 != 0) ? rf[a2] : 0;
++  assign rd4 = (a4 != 0) ? rf[a4] : 0;
+ endmodule
+-- 
+2.43.0
+

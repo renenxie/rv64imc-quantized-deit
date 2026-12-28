@@ -9,7 +9,6 @@ FREQ=${1:?FREQ in MHz}; shift
 : "${WALLY:?set WALLY}"
 for CFG in "$@"; do
   cd "$WALLY/synthDC"
-  before=$(ls -d runs/wallypipelinedcore_${CFG}_orig_saed32psynnm_${FREQ}_MHz_* 2>/dev/null | wc -l)
   echo "=== synth $CFG @ $FREQ MHz  start $(date '+%F %T')"
   make synth DESIGN=wallypipelinedcore CONFIG="$CFG" TECH=saed32psyn FREQ="$FREQ" USESRAM=1 MAXOPT=0 SAIFPOWER=0 TOPO= > /dev/null
   RUN=$(ls -dt runs/wallypipelinedcore_${CFG}_orig_saed32psynnm_${FREQ}_MHz_* | head -1)
